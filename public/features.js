@@ -23,30 +23,38 @@ async function loadSalary(ym) {
 }
 function touchSalary() {
   if (!canEdit()) return;
-  const s = $('#salSaveState'); if (s) s.textContent = t('saving');
+  saveFloat('saving');
   clearTimeout(SAL_SAVE_T);
   SAL_SAVE_T = setTimeout(async () => {
     SAL_SAVE_T = null;
-    try { await api('salary/' + SAL_YM, { method: 'PUT', body: SAL_DATA }); const st = $('#salSaveState'); if (st) st.textContent = '✓ ' + t('saved'); }
-    catch (e) { toast(e.message, 1); }
+    try {
+      await api('salary/' + SAL_YM, { method: 'PUT', body: SAL_DATA });
+      saveFloat('saved');
+    } catch (e) { saveFloat(''); toast(e.message, 1); }
   }, 600);
 }
 
+const SAL_HDR_BN = ['ক্রম', 'আইডি', 'কর্মচারীর নাম', 'পদবি', 'দিন', 'মূল বেতন', 'বাড়ি ভাড়া', 'মোবাইল', 'শিক্ষা', 'যাতায়াত', 'চিকিৎসা', 'ইউটিলিটি', 'দক্ষতা', 'মোট বেতন', 'কর্তন', 'ডি/ও', 'অন্যান্য ডি/ও', 'মোট ডি/ও', 'বকেয়া', 'নিট বেতন'];
+const SAL_HDR_EN = ['Sl', 'ID', 'Employee', 'Position', 'Days', 'Basic', 'House Rent', 'Mobile', 'Edn', 'Conv.', 'Med.', 'Util.', 'Exp.', 'Gross Salary', 'Deduction', 'D/O', 'Other D/O', 'Total D/O', 'Arear', 'Net Salary'];
+
 function salaryExportHtml(sal, ym) {
   const pct = n(sal.houseRentPct) || 50;
-  const label = new Date(ym + '-01T00:00:00Z').toLocaleString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+  const label = typeof periodLabel === 'function' ? periodLabel(ym) : new Date(ym + '-01T00:00:00Z').toLocaleString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
   const comp = sal.rows.map((r, i) => ({ r, c: salComputeRow(r, pct), sl: i + 1 }));
   const sumK = k => comp.reduce((a, x) => a + n(x.c[k]), 0);
   const sigs = (sal.signers && sal.signers.length) ? sal.signers : ['Account', 'Manager', 'Audit', 'Head of Filling Station', 'CFO', 'DMD', 'MD'];
-  const f0 = v => Math.round(n(v)) === n(v) ? n(v).toLocaleString('en-IN') : fm(n(v));
+  const bnFmt = v => (typeof toBnNum === 'function' ? toBnNum(v) : String(v ?? ''));
+  const f0 = v => Math.round(n(v)) === n(v) ? bnFmt(n(v).toLocaleString('en-IN')) : fm(n(v));
+  const H = lang === 'bn' ? SAL_HDR_BN : SAL_HDR_EN;
+  const subTxt = lang === 'bn' ? `(মাস: ${label})` : `(For the Month of ${label})`;
   return `<section class="ps">
-    <div class="ph1">${S.logo ? `<img class="p-logo" src="${esc(S.logo)}">` : ''}<div><b class="p-comp" style="font-size:16px">${esc(S.company || 'CSD Filling Station')}</b><div><small class="p-addr">(For the Month of ${esc(label)})</small></div></div></div>
-    <h2 class="p-title">${esc(sal.title || 'Salary Sheet for Contractual Basis Manpower')}</h2>
+    <div class="ph1">${S.logo ? `<img class="p-logo" src="${esc(S.logo)}">` : ''}<div><b class="p-comp" style="font-size:16px">${esc(S.company || 'CSD Filling Station')}</b><div><small class="p-addr">${esc(subTxt)}</small></div></div></div>
+    <h2 class="p-title">${esc(sal.title || (lang === 'bn' ? 'চুক্তিভিত্তিক জনবলের বেতন শিট' : 'Salary Sheet for Contractual Basis Manpower'))}</h2>
     <table>
-      <thead><tr><th>Sl</th><th>ID</th><th>Employee</th><th>Position</th><th>Days</th><th>Basic</th><th>House Rent</th><th>Mobile</th><th>Edn</th><th>Conv.</th><th>Med.</th><th>Util.</th><th>Exp.</th><th>Gross Salary</th><th>Deduction</th><th>D/O</th><th>Other D/O</th><th>Total D/O</th><th>Arear</th><th>Net Salary</th></tr></thead>
+      <thead><tr>${H.map(h => `<th>${esc(h)}</th>`).join('')}</tr></thead>
       <tbody>
-        ${comp.map(({ r, c, sl }) => `<tr><td>${sl}</td><td>${esc(r.empId || '')}</td><td>${esc(r.name || '')}</td><td>${esc(r.position || '')}</td><td style="text-align:right">${c.days}</td><td style="text-align:right">${f0(c.basic)}</td><td style="text-align:right">${f0(c.houseRent)}</td><td style="text-align:right">${f0(c.mobile)}</td><td style="text-align:right">${f0(c.edn)}</td><td style="text-align:right">${f0(c.conveyance)}</td><td style="text-align:right">${f0(c.medical)}</td><td style="text-align:right">${f0(c.utility)}</td><td style="text-align:right">${f0(c.experties)}</td><td style="text-align:right"><b>${f0(c.gross)}</b></td><td style="text-align:right">${f0(c.deduction)}</td><td style="text-align:right">${c.doDays}</td><td style="text-align:right">${c.otherDoDays}</td><td style="text-align:right">${c.totalDo}</td><td style="text-align:right">${f0(c.arear)}</td><td style="text-align:right"><b>${f0(c.total)}</b></td></tr>`).join('')}
-        <tr class="tot"><td colspan="4">Total</td><td style="text-align:right">${sumK('days')}</td><td style="text-align:right">${f0(sumK('basic'))}</td><td style="text-align:right">${f0(sumK('houseRent'))}</td><td style="text-align:right">${f0(sumK('mobile'))}</td><td style="text-align:right">${f0(sumK('edn'))}</td><td style="text-align:right">${f0(sumK('conveyance'))}</td><td style="text-align:right">${f0(sumK('medical'))}</td><td style="text-align:right">${f0(sumK('utility'))}</td><td style="text-align:right">${f0(sumK('experties'))}</td><td style="text-align:right">${f0(sumK('gross'))}</td><td style="text-align:right">${f0(sumK('deduction'))}</td><td style="text-align:right">${sumK('doDays')}</td><td style="text-align:right">${sumK('otherDoDays')}</td><td style="text-align:right">${sumK('totalDo')}</td><td style="text-align:right">${f0(sumK('arear'))}</td><td style="text-align:right">${f0(sumK('total'))}</td></tr>
+        ${comp.map(({ r, c, sl }) => `<tr><td>${bnFmt(sl)}</td><td>${esc(r.empId || '')}</td><td>${esc(r.name || '')}</td><td>${esc(r.position || '')}</td><td style="text-align:right">${bnFmt(c.days)}</td><td style="text-align:right">${f0(c.basic)}</td><td style="text-align:right">${f0(c.houseRent)}</td><td style="text-align:right">${f0(c.mobile)}</td><td style="text-align:right">${f0(c.edn)}</td><td style="text-align:right">${f0(c.conveyance)}</td><td style="text-align:right">${f0(c.medical)}</td><td style="text-align:right">${f0(c.utility)}</td><td style="text-align:right">${f0(c.experties)}</td><td style="text-align:right"><b>${f0(c.gross)}</b></td><td style="text-align:right">${f0(c.deduction)}</td><td style="text-align:right">${bnFmt(c.doDays)}</td><td style="text-align:right">${bnFmt(c.otherDoDays)}</td><td style="text-align:right">${bnFmt(c.totalDo)}</td><td style="text-align:right">${f0(c.arear)}</td><td style="text-align:right"><b>${f0(c.total)}</b></td></tr>`).join('')}
+        <tr class="tot"><td colspan="4">${t('total')}</td><td style="text-align:right">${bnFmt(sumK('days'))}</td><td style="text-align:right">${f0(sumK('basic'))}</td><td style="text-align:right">${f0(sumK('houseRent'))}</td><td style="text-align:right">${f0(sumK('mobile'))}</td><td style="text-align:right">${f0(sumK('edn'))}</td><td style="text-align:right">${f0(sumK('conveyance'))}</td><td style="text-align:right">${f0(sumK('medical'))}</td><td style="text-align:right">${f0(sumK('utility'))}</td><td style="text-align:right">${f0(sumK('experties'))}</td><td style="text-align:right">${f0(sumK('gross'))}</td><td style="text-align:right">${f0(sumK('deduction'))}</td><td style="text-align:right">${bnFmt(sumK('doDays'))}</td><td style="text-align:right">${bnFmt(sumK('otherDoDays'))}</td><td style="text-align:right">${bnFmt(sumK('totalDo'))}</td><td style="text-align:right">${f0(sumK('arear'))}</td><td style="text-align:right">${f0(sumK('total'))}</td></tr>
       </tbody>
     </table>
     ${sal.note ? `<p style="margin-top:10px;font-weight:700;font-size:11px">${esc(sal.note)}</p>` : ''}
@@ -60,32 +68,37 @@ async function pgSalary() {
   v.innerHTML = t('loading');
   await loadSalary(SAL_YM);
   const ed = canEdit(), pct = n(SAL_DATA.houseRentPct) || 50;
-  const f0 = v => Math.round(n(v)) === n(v) ? n(v).toLocaleString('en-IN') : fm(n(v));
+  const bnFmt = val => (typeof toBnNum === 'function' ? toBnNum(val) : String(val ?? ''));
+  const f0 = val => Math.round(n(val)) === n(val) ? bnFmt(n(val).toLocaleString('en-IN')) : fm(n(val));
   const disA = ed ? '' : 'disabled';
+  const H = lang === 'bn' ? [
+    'ক্রম', 'আইডি', 'কর্মচারীর নাম', 'পদবি', 'দিন', 'মূল বেতন', `বাড়ি ভাড়া (${bnFmt(pct)}%)`,
+    'মোবাইল', 'শিক্ষা', 'যাতায়াত', 'চিকিৎসা', 'ইউটিলিটি', 'দক্ষতা',
+    'মোট বেতন', 'কর্তন', 'ডি/ও (দিন)', 'অন্যান্য ডি/ও', 'মোট (দিন)', 'বকেয়া (টাকা)', 'নিট বেতন'
+  ] : [
+    'Sl', 'ID', 'Employee', 'Position', 'Days', 'Basic', `House Rent (${pct}%)`,
+    'Mobile', 'Edn', 'Conv.', 'Med.', 'Util.', 'Exp.',
+    'Gross Salary', 'Deduction', 'D/O (Days)', 'Other D/O', 'Total (Days)', 'Arear (Tk)', 'Net Salary'
+  ];
 
   v.innerHTML = `<div class="card">
     <div class="row" style="align-items:flex-end">
-      <div class="fit"><label>${t('month')}</label><input type="month" id="salYm" value="${SAL_YM}" style="width:auto"></div>
-      <div><label>${lang === 'bn' ? 'শিরোনাম' : 'Sheet Title'}</label><input id="salTitle" value="${esc(SAL_DATA.title || '')}" ${disA}></div>
-      <div class="fit" style="max-width:110px"><label>House Rent %</label><input id="salHrPct" type="number" step="any" value="${pct}" ${disA}></div>
+      <div class="fit"><label>${t('month')}</label><div style="display:flex;align-items:center;gap:6px"><input type="month" id="salYm" value="${SAL_YM}" style="width:auto">${typeof monthBnHint === 'function' ? monthBnHint(SAL_YM) : ''}</div></div>
+      <div><label>${t('sal_title_lbl')}</label><input id="salTitle" value="${esc(SAL_DATA.title || '')}" ${disA}></div>
+      <div class="fit" style="max-width:120px"><label>${lang === 'bn' ? 'বাড়ি ভাড়া %' : 'House Rent %'}</label><input id="salHrPct" type="number" step="any" value="${pct}" ${disA}></div>
       <div class="fit" style="display:flex;gap:6px;flex-wrap:wrap">
-        ${ed ? `<button class="btn" id="salCopyPrev">${lang === 'bn' ? 'আগের মাস কপি' : 'Copy Prev Month'}</button>
-        <button class="btn" id="salImportStaff">${lang === 'bn' ? 'স্টাফ থেকে আনুন' : 'Import Staff'}</button>
-        <button class="btn pri" id="salAddRow">＋ ${lang === 'bn' ? 'স্টাফ যুক্ত' : 'Add Row'}</button>` : ''}
+        ${ed ? `<button class="btn" id="salCopyPrev">${t('sal_copy_prev')}</button>
+        <button class="btn" id="salImportStaff">${t('sal_imp_staff')}</button>
+        <button class="btn pri" id="salAddRow">＋ ${t('sal_add_row')}</button>` : ''}
         <button class="btn" id="salBx">${em('⬇ ')}${t('excel')}</button>
         <button class="btn" id="salBpdf">${em('📄 ')}${t('pdf')}</button>
         <button class="btn" id="salBp">${em('🖨 ')}${t('print')}</button>
       </div>
-      <div class="fit muted" id="salSaveState" style="margin-left:auto;font-size:12px;padding-bottom:6px">${ed ? '' : t('view_only')}</div>
+      <div class="fit save-slot" id="salSaveState">${ed ? '' : t('view_only')}</div>
     </div>
   </div>
   <div class="tw mt"><table id="salTbl">
-    <thead><tr>
-      <th>Sl</th><th>ID</th><th>Employee</th><th>Position</th><th>Days</th><th>Basic</th><th>House Rent (${pct}%)</th>
-      <th>Mobile</th><th>Edn</th><th>Conv.</th><th>Med.</th><th>Util.</th><th>Exp.</th>
-      <th>Gross Salary</th><th>Deduction</th><th>D/O (Days)</th><th>Other D/O</th><th>Total (Days)</th><th>Arear (Tk)</th><th>Net Salary</th>
-      ${ed ? '<th></th>' : ''}
-    </tr></thead>
+    <thead><tr>${H.map(h => `<th>${esc(h)}</th>`).join('')}${ed ? '<th></th>' : ''}</tr></thead>
     <tbody id="salBody"></tbody>
   </table></div>
   <div class="card mt">
@@ -104,7 +117,7 @@ async function pgSalary() {
       Object.keys(totals).forEach(k => totals[k] += n(c[k]));
       const numIn = (k, val, ph = '', hi = false) => `<td class="${hi ? 'hi' : ''}"><input type="number" step="any" data-sr="${i}" data-sk="${k}" value="${esc(val ?? '')}" placeholder="${esc(ph)}" style="min-width:68px" ${disA}></td>`;
       return `<tr>
-        <td>${i + 1}</td>
+        <td>${bnFmt(i + 1)}</td>
         <td><input data-sr="${i}" data-sk="empId" value="${esc(r.empId || '')}" style="min-width:65px" ${disA}></td>
         <td><input class="w" data-sr="${i}" data-sk="name" value="${esc(r.name || '')}" style="min-width:165px" ${disA}></td>
         <td><input class="w" data-sr="${i}" data-sk="position" value="${esc(r.position || '')}" style="min-width:130px" ${disA}></td>
@@ -121,20 +134,20 @@ async function pgSalary() {
         ${numIn('deduction', r.deduction)}
         ${numIn('doDays', r.doDays)}
         ${numIn('otherDoDays', r.otherDoDays)}
-        <td class="calc n" data-sc="totalDo:${i}">${c.totalDo}</td>
+        <td class="calc n" data-sc="totalDo:${i}">${bnFmt(c.totalDo)}</td>
         ${numIn('arear', r.arear, Math.round(c.arear * 100) / 100, c.arOver)}
         <td class="calc n" data-sc="total:${i}"><b>${f0(c.total)}</b></td>
         ${ed ? `<td><button class="btn sm danger" data-sdel="${i}">✕</button></td>` : ''}
       </tr>`;
     }).join('');
     const totHtml = `<tr class="tot"><td colspan="4">${t('total')}</td>
-      <td class="n" data-st="days">${totals.days}</td><td class="n" data-st="basic">${f0(totals.basic)}</td>
+      <td class="n" data-st="days">${bnFmt(totals.days)}</td><td class="n" data-st="basic">${f0(totals.basic)}</td>
       <td class="n" data-st="houseRent">${f0(totals.houseRent)}</td><td class="n" data-st="mobile">${f0(totals.mobile)}</td>
       <td class="n" data-st="edn">${f0(totals.edn)}</td><td class="n" data-st="conveyance">${f0(totals.conveyance)}</td>
       <td class="n" data-st="medical">${f0(totals.medical)}</td><td class="n" data-st="utility">${f0(totals.utility)}</td>
       <td class="n" data-st="experties">${f0(totals.experties)}</td><td class="n" data-st="gross">${f0(totals.gross)}</td>
-      <td class="n" data-st="deduction">${f0(totals.deduction)}</td><td class="n" data-st="doDays">${totals.doDays}</td>
-      <td class="n" data-st="otherDoDays">${totals.otherDoDays}</td><td class="n" data-st="totalDo">${totals.totalDo}</td>
+      <td class="n" data-st="deduction">${f0(totals.deduction)}</td><td class="n" data-st="doDays">${bnFmt(totals.doDays)}</td>
+      <td class="n" data-st="otherDoDays">${bnFmt(totals.otherDoDays)}</td><td class="n" data-st="totalDo">${bnFmt(totals.totalDo)}</td>
       <td class="n" data-st="arear">${f0(totals.arear)}</td><td class="n" data-st="total">${f0(totals.total)}</td>
       ${ed ? '<td></td>' : ''}
     </tr>`;
@@ -157,12 +170,12 @@ async function pgSalary() {
       const arIn = $(`[data-sr="${i}"][data-sk="arear"]`);
       if (arIn) { arIn.placeholder = String(Math.round(c.arear * 100) / 100); if (arIn.parentElement) arIn.parentElement.classList.toggle('hi', c.arOver); }
       const g = $(`[data-sc="gross:${i}"]`); if (g) g.innerHTML = `<b>${f0(c.gross)}</b>`;
-      const td = $(`[data-sc="totalDo:${i}"]`); if (td) td.textContent = c.totalDo;
+      const td = $(`[data-sc="totalDo:${i}"]`); if (td) td.textContent = bnFmt(c.totalDo);
       const tt = $(`[data-sc="total:${i}"]`); if (tt) tt.innerHTML = `<b>${f0(c.total)}</b>`;
     });
     Object.entries(totals).forEach(([k, val]) => {
       const e = $(`[data-st="${k}"]`);
-      if (e) e.textContent = ['days', 'doDays', 'otherDoDays', 'totalDo'].includes(k) ? val : f0(val);
+      if (e) e.textContent = ['days', 'doDays', 'otherDoDays', 'totalDo'].includes(k) ? bnFmt(val) : f0(val);
     });
   };
 
@@ -220,12 +233,21 @@ async function pgSalary() {
     } catch (e) { toast(e.message, 1); }
   };
   $('#salBpdf').onclick = async () => {
+    const html = salaryExportHtml(SAL_DATA, SAL_YM);
+    const hasBn = lang === 'bn' || /[\u0980-\u09FF]/.test(html);
+    if (hasBn && typeof downloadHtmlAsPdf === 'function') {
+      return downloadHtmlAsPdf(html, `Salary-${SAL_YM}.pdf`, 'landscape');
+    }
     try {
-      toast('PDF...');
+      toast(t('downloading') || 'PDF...');
       const r = await fetch('/api/salary/pdf', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + getToken() }, body: JSON.stringify({ ym: SAL_YM, sal: SAL_DATA }) });
       if (!r.ok) throw new Error('PDF failed');
-      triggerBlobDownload(await r.blob(), `Salary-${SAL_YM}.pdf`);
-    } catch (e) { toast(e.message, 1); }
+      triggerBlobDownload(await r.blob(), `Salary-${SAL_YM}.pdf`, true);
+      toast(t('saved_ok'));
+    } catch (e) {
+      if (typeof downloadHtmlAsPdf === 'function') return downloadHtmlAsPdf(html, `Salary-${SAL_YM}.pdf`, 'landscape');
+      toast(e.message, 1);
+    }
   };
   $('#salBp').onclick = () => {
     const html = salaryExportHtml(SAL_DATA, SAL_YM);
@@ -233,7 +255,16 @@ async function pgSalary() {
   };
 }
 
-/* ===== CUSTOM POL SHEET RENDERER (in Reports / POL State) ===== */
+/* ===== CUSTOM EXCEL / POL SHEET RENDERER (in POL State & Sidebar Menubar) ===== */
+function readFileAsBase64(file) {
+  return new Promise((resolve, reject) => {
+    const fr = new FileReader();
+    fr.onerror = () => reject(new Error('Failed to read file'));
+    fr.onload = () => resolve(String(fr.result || ''));
+    fr.readAsDataURL(file);
+  });
+}
+
 function renderCustomPolSheet(cs, M, period, ed) {
   const cols = cs.columns || [];
   M.customSheets = M.customSheets || {};
@@ -253,12 +284,16 @@ function renderCustomPolSheet(cs, M, period, ed) {
     });
     return `<div class="row" style="margin-bottom:10px;align-items:center">
       <div><b>${esc(lang === 'bn' && cs.nameBn ? cs.nameBn : cs.name)}</b> <span class="muted" style="font-size:12px">(${cols.map((c, i) => `${Calc.colIndexToLetter(i + 1)}=${esc(c.title)}`).join(', ')})</span></div>
-      ${ed ? `<div class="fit"><button class="btn sm pri" id="csAddRow">＋ ${lang === 'bn' ? 'সারি যোগ করুন' : 'Add Row'}</button></div>` : ''}
+      ${ed ? `<div class="fit" style="display:flex;gap:6px;flex-wrap:wrap">
+        <button type="button" class="btn sm" id="csImpRows">↑ ${lang === 'bn' ? 'Excel ডাটা আনুন' : 'Import Excel Rows'}</button>
+        <input type="file" id="csImpFile" accept=".xlsx,.xlsm,.csv" style="display:none">
+        <button class="btn sm pri" id="csAddRow">＋ ${lang === 'bn' ? 'সারি যোগ করুন' : 'Add Row'}</button>
+      </div>` : ''}
     </div>
     <div class="tw"><table id="csTbl">
       <thead><tr><th>#</th>${cols.map((c, i) => `<th title="${Calc.colIndexToLetter(i + 1)}">${esc(c.title)} <small style="opacity:.6">(${Calc.colIndexToLetter(i + 1)})</small></th>`).join('')}${ed ? '<th></th>' : ''}</tr></thead>
       <tbody>
-        ${evalRows.map(({ rObj, vals }, ri) => `<tr><td>${ri + 1}</td>${cols.map((col, ci) => {
+        ${evalRows.map(({ rObj, vals }, ri) => `<tr><td>${typeof toBnNum === 'function' ? toBnNum(ri + 1) : (ri + 1)}</td>${cols.map((col, ci) => {
           const L = Calc.colIndexToLetter(ci + 1);
           if (col.type === 'formula') return `<td class="calc n" data-csf="${ri}:${L}">${fm(n(vals[L]))}</td>`;
           if (col.type === 'number') return `<td><input type="text" inputmode="decimal" data-tk="1" data-csr="${ri}" data-csk="${esc(col.key)}" value="${esc(tkVal(rObj[col.key]))}" ${ed ? '' : 'disabled'}></td>`;
@@ -280,6 +315,43 @@ function renderCustomPolSheet(cs, M, period, ed) {
       rowsData.push(blank);
       touch(); bind();
     };
+    const impBtn = $('#csImpRows', sh), impFile = $('#csImpFile', sh);
+    if (impBtn && impFile) {
+      impBtn.onclick = () => impFile.click();
+      impFile.onchange = async () => {
+        const f = impFile.files[0];
+        if (!f) return;
+        impFile.value = '';
+        try {
+          toast(t('loading'));
+          const base64 = await readFileAsBase64(f);
+          const parsed = await api('parse-excel-template', { method: 'POST', body: { filename: f.name, base64 } });
+          const ps = (parsed.sheets || []).find(s => (s.rows || []).length) || (parsed.sheets || [])[0];
+          if (!ps || !ps.rows || !ps.rows.length) return toast(lang === 'bn' ? 'Excel ফাইলে কোনো ডাটা পাওয়া যায়নি' : 'No data rows found in Excel file', 1);
+          const mappedRows = ps.rows.map(srcRow => {
+            const out = {};
+            cols.forEach((col, ci) => {
+              if (col.type === 'formula') return;
+              let srcCol = ps.columns.find(sc => sc.title.trim().toLowerCase() === col.title.trim().toLowerCase());
+              if (!srcCol) srcCol = ps.columns[ci];
+              const rawVal = srcCol ? srcRow[srcCol.key] : '';
+              out[col.key] = col.type === 'number' ? (rawVal === '' || rawVal === undefined ? '' : n(rawVal)) : (rawVal ?? '');
+            });
+            return out;
+          });
+          let replace = false;
+          if (rowsData.length > 0) {
+            replace = await uiConfirm(lang === 'bn'
+              ? `আগের ${rowsData.length}টি সারি মুছে নতুন ${mappedRows.length}টি সারি বসাবেন? (Cancel দিলে নিচে যোগ হবে)`
+              : `Replace existing ${rowsData.length} rows with ${mappedRows.length} imported rows? (Cancel to append)`);
+          }
+          if (replace) rowsData.splice(0, rowsData.length, ...mappedRows);
+          else rowsData.push(...mappedRows);
+          touch(); bind();
+          toast(lang === 'bn' ? `${mappedRows.length}টি সারি যুক্ত হয়েছে` : `Imported ${mappedRows.length} rows`);
+        } catch (e) { toast(e.message, 1); }
+      };
+    }
     $$('[data-csdel]', sh).forEach(b => b.onclick = async () => {
       if (!(await uiConfirm(t('confirm_del')))) return;
       rowsData.splice(+b.dataset.csdel, 1);
@@ -356,18 +428,36 @@ function renderSheetColEditor(container, sheetNames, sheetColNames) {
 }
 
 function renderCustomSheetBuilder(container, customSheets, onRunAndSave) {
+  const icons = [['sheet', 'Table / Sheet'], ['fuel', 'Fuel / POL'], ['calc', 'Calculator / Ledger'], ['box', 'Inventory / Parts'], ['cash', 'Cash / Accounts'], ['reports', 'Analytics / Chart']];
   const draw = () => {
-    container.innerHTML = customSheets.map((cs, si) => `
-      <div class="cs-card">
-        <div class="row" style="align-items:flex-end">
-          <div><label>Sheet Name (EN)</label><input data-csname="${si}:name" value="${esc(cs.name || '')}" placeholder="e.g. Lubricant Stock"></div>
-          <div><label>Sheet Name (বাংলা)</label><input data-csname="${si}:nameBn" value="${esc(cs.nameBn || '')}" placeholder="যেমন: লুব্রিকেন্ট স্টক"></div>
-          <label class="chk fit"><input type="checkbox" data-csname="${si}:active" ${cs.active !== false ? 'checked' : ''}><span>Active in POL State</span></label>
+    container.innerHTML = customSheets.map((cs, si) => {
+      const pl = cs.placement || 'pol';
+      const ic = cs.icon || 'sheet';
+      const mr = cs.minRole || 'view';
+      return `<div class="cs-card">
+        <div class="row" style="align-items:flex-end;flex-wrap:wrap">
+          <div><label>Software / Sheet Name (EN)</label><input data-csname="${si}:name" value="${esc(cs.name || '')}" placeholder="e.g. Lubricant Stock"></div>
+          <div><label>Name (বাংলা)</label><input data-csname="${si}:nameBn" value="${esc(cs.nameBn || '')}" placeholder="যেমন: লুব্রিকেন্ট স্টক"></div>
+          <div><label>${lang === 'bn' ? 'কোথায় বসবে (Placement)' : 'Placement'}</label><select data-csname="${si}:placement">
+            <option value="pol" ${pl === 'pol' ? 'selected' : ''}>POL State Only</option>
+            <option value="menu" ${pl === 'menu' ? 'selected' : ''}>Sidebar Menubar Only</option>
+            <option value="both" ${pl === 'both' ? 'selected' : ''}>Both (POL State + Menubar)</option>
+          </select></div>
+          <div style="max-width:155px"><label>${lang === 'bn' ? 'মেনু আইকন' : 'Menu Icon'}</label><select data-csname="${si}:icon">
+            ${icons.map(([k, lb]) => `<option value="${k}" ${ic === k ? 'selected' : ''}>${lb}</option>`).join('')}
+          </select></div>
+          <div style="max-width:155px"><label>${lang === 'bn' ? 'ব্যবহারকারী' : 'Access Role'}</label><select data-csname="${si}:minRole">
+            <option value="view" ${mr === 'view' ? 'selected' : ''}>All Users</option>
+            <option value="moderator" ${mr === 'moderator' ? 'selected' : ''}>Admin & Moderator</option>
+            <option value="admin" ${mr === 'admin' ? 'selected' : ''}>Admin Only</option>
+          </select></div>
+          <label class="chk fit"><input type="checkbox" data-csname="${si}:active" ${cs.active !== false ? 'checked' : ''}><span>Active</span></label>
           <div class="fit" style="display:flex;gap:6px">
-            <button type="button" class="btn sm pri" data-csrun="${si}">▶ ${lang === 'bn' ? 'সেভ ও রান করুন' : 'Save & Run in POL'}</button>
+            <button type="button" class="btn sm pri" data-csrun="${si}">▶ ${lang === 'bn' ? 'সেভ ও ওপেন' : 'Save & Open'}</button>
             <button type="button" class="btn sm danger" data-csrm="${si}">✕</button>
           </div>
         </div>
+        ${cs.sourceFile ? `<div class="muted" style="font-size:11.5px;margin-top:4px">Source Excel: <b>${esc(cs.sourceFile)}</b></div>` : ''}
         <div class="mt">
           <div style="font-size:12px;font-weight:700;margin-bottom:6px">Columns (Use column letters like <code>B*C</code>, <code>D-E</code>, <code>SUM(B:D)</code>, <code>IF(C>0,B*C,0)</code> in Formula)</div>
           ${(cs.columns || []).map((col, ci) => `<div class="cs-col-row">
@@ -385,8 +475,9 @@ function renderCustomSheetBuilder(container, customSheets, onRunAndSave) {
           </div>`).join('')}
           <button type="button" class="btn sm mt" data-csaddcol="${si}">＋ ${lang === 'bn' ? 'কলাম যোগ করুন' : 'Add Column'}</button>
         </div>
-      </div>`).join('') + `<div class="row mt" style="gap:8px">
-        <button type="button" class="btn sm pri" id="csNewSheet">＋ ${lang === 'bn' ? 'নতুন কাস্টম শিট তৈরি করুন' : 'Create New Custom Sheet'}</button>
+      </div>`;
+    }).join('') + `<div class="row mt" style="gap:8px">
+        <button type="button" class="btn sm pri" id="csNewSheet">＋ ${lang === 'bn' ? 'নতুন কাস্টম শিট তৈরি করুন' : 'Create Blank Custom Sheet'}</button>
       </div>`;
 
     $$('[data-csname]', container).forEach(inp => inp.oninput = () => {
@@ -431,6 +522,9 @@ function renderCustomSheetBuilder(container, customSheets, onRunAndSave) {
         name: 'Custom Sheet ' + (customSheets.length + 1),
         nameBn: '',
         active: true,
+        placement: 'pol',
+        icon: 'sheet',
+        minRole: 'view',
         columns: [
           { key: 'date', title: 'Date', type: 'date', formula: '', total: false },
           { key: 'item', title: 'Item / Particulars', type: 'text', formula: '', total: false },
@@ -444,3 +538,251 @@ function renderCustomSheetBuilder(container, customSheets, onRunAndSave) {
   };
   draw();
 }
+
+/* ===== SETTINGS: ADD AN EXCEL -> AUTO BUILD SOFTWARE MODULE ===== */
+function renderExcelSoftwareImporter(container, onCreateModules) {
+  let state = {
+    filename: '',
+    base64: '',
+    loading: false,
+    error: '',
+    importRows: true,
+    targetYm: YM || curYM(),
+    drafts: []
+  };
+
+  const icons = [['sheet', 'Table / Sheet'], ['fuel', 'Fuel / POL'], ['calc', 'Calculator / Ledger'], ['box', 'Inventory / Parts'], ['cash', 'Cash / Accounts'], ['reports', 'Analytics / Chart']];
+
+  const handleFile = async file => {
+    if (!file) return;
+    state.loading = true;
+    state.error = '';
+    draw();
+    try {
+      const base64 = await readFileAsBase64(file);
+      const res = await api('parse-excel-template', { method: 'POST', body: { filename: file.name, base64 } });
+      state.filename = res.filename || file.name;
+      state.base64 = base64;
+      state.drafts = (res.sheets || []).map((sh, i) => ({
+        include: true,
+        sheetName: sh.sheetName,
+        id: 'xl' + Date.now().toString(36) + i,
+        name: sh.suggestedTitle || sh.sheetName || ('Excel Software ' + (i + 1)),
+        nameBn: '',
+        placement: 'both',
+        icon: 'sheet',
+        minRole: 'view',
+        headerRow: sh.headerRow || 1,
+        columns: JSON.parse(JSON.stringify(sh.columns || [])),
+        rows: JSON.parse(JSON.stringify(sh.rows || [])),
+        ignoredSummaryRows: sh.ignoredSummaryRows || 0,
+        rawPreview: sh.rawPreview || []
+      }));
+      state.importRows = state.drafts.some(d => d.rows.length > 0);
+    } catch (e) {
+      state.error = e.message || 'Failed to parse Excel file';
+    } finally {
+      state.loading = false;
+      draw();
+    }
+  };
+
+  const reparseHeaderRow = async di => {
+    const d = state.drafts[di];
+    if (!d || !state.base64) return;
+    try {
+      toast(t('loading'));
+      const res = await api('parse-excel-template', {
+        method: 'POST',
+        body: { filename: state.filename, base64: state.base64, headerRowMap: { [d.sheetName]: d.headerRow } }
+      });
+      const updated = (res.sheets || []).find(s => s.sheetName === d.sheetName) || (res.sheets || [])[di];
+      if (updated) {
+        d.headerRow = updated.headerRow;
+        d.columns = JSON.parse(JSON.stringify(updated.columns || []));
+        d.rows = JSON.parse(JSON.stringify(updated.rows || []));
+        d.ignoredSummaryRows = updated.ignoredSummaryRows || 0;
+        d.rawPreview = updated.rawPreview || [];
+        draw();
+        toast(lang === 'bn' ? 'কলাম ও ফর্মুলা রি-স্ক্যান সম্পন্ন' : 'Re-parsed columns & rows');
+      }
+    } catch (e) { toast(e.message, 1); }
+  };
+
+  const renderPreviewTable = d => {
+    const cols = d.columns || [];
+    if (!cols.length) return '';
+    const sample = d.rows.slice(0, 5);
+    return `<details class="mt" open>
+      <summary style="cursor:pointer;font-weight:700;font-size:12.5px">${lang === 'bn' ? `ডাটা ও ফর্মুলা প্রিভিউ (${d.rows.length}টি সারি)` : `Live Data & Formula Preview (${sample.length} of ${d.rows.length} rows)`}</summary>
+      <div class="tw mt" style="max-height:240px"><table>
+        <thead><tr><th>#</th>${cols.map((c, ci) => `<th>${esc(c.title)} <small style="opacity:.6">(${Calc.colIndexToLetter(ci + 1)})</small></th>`).join('')}</tr></thead>
+        <tbody>${sample.map((rObj, ri) => {
+          const vals = Calc.evalCustomRow(cols, rObj, ri + 5);
+          return `<tr><td>${typeof toBnNum === 'function' ? toBnNum(ri + 1) : (ri + 1)}</td>${cols.map((c, ci) => {
+            const L = Calc.colIndexToLetter(ci + 1);
+            if (c.type === 'formula' || c.type === 'number') return `<td class="n ${c.type === 'formula' ? 'calc' : ''}">${fm(n(vals[L]))}</td>`;
+            return `<td>${esc(rObj[c.key] ?? '')}</td>`;
+          }).join('')}</tr>`;
+        }).join('') || `<tr><td colspan="${cols.length + 1}" class="muted" style="text-align:center">${t('no_data')}</td></tr>`}</tbody>
+      </table></div>
+    </details>`;
+  };
+
+  const draw = () => {
+    const existingList = (S.customSheets || []).map(cs => `<li><b>${esc((lang === 'bn' && cs.nameBn) ? cs.nameBn : cs.name)}</b> <span class="pill">${esc(cs.placement || 'pol')}</span> <a href="#/${cs.placement === 'menu' ? 'cs/' + esc(cs.id) : 'reports/custom_' + esc(cs.id)}" style="margin-left:6px;font-size:12px">${t('open')} →</a></li>`).join('');
+
+    container.innerHTML = `<div class="xl-head">
+        <div>
+          <h3 style="margin:0 0 4px">＋ ${lang === 'bn' ? 'এক্সেল ফাইল থেকে নতুন সফটওয়্যার তৈরি করুন (Add an Excel)' : 'Add an Excel File → Auto-Build Software Module'}</h3>
+          <p class="muted" style="margin:0">${lang === 'bn' ? 'আপনার কম্পিউটারের যেকোনো Excel (.xlsx, .xlsm, .csv) আপলোড করুন। কলাম, ফর্মুলা ও ডাটা রিড করে POL State অথবা বাম পাশের Menubar-এ নতুন সফটওয়্যার তৈরি করে দিবে।' : 'Upload any .xlsx, .xlsm, or .csv file. We automatically detect columns, Excel formulas, totals & rows, and build an interactive module in POL State, Sidebar Menubar, or Both.'}</p>
+        </div>
+      </div>
+
+      <div class="xl-drop ${state.loading ? 'busy' : ''}" id="xlDrop">
+        <input type="file" id="xlFileInp" accept=".xlsx,.xlsm,.csv" style="display:none">
+        <div class="xl-drop-ic">📊</div>
+        <div style="font-weight:700;font-size:15px">${state.loading ? (lang === 'bn' ? 'Excel ফাইল বিশ্লেষণ করা হচ্ছে…' : 'Analyzing Excel workbook…') : (state.filename ? `${lang === 'bn' ? 'আপলোডকৃত ফাইল:' : 'Loaded:'} ${esc(state.filename)}` : (lang === 'bn' ? 'এখানে Excel ফাইল টেনে ছাড়ুন অথবা ক্লিক করে বাছাই করুন' : 'Drag & drop your Excel file here, or click to browse'))}</div>
+        <div class="muted" style="font-size:12px;margin-top:4px">.xlsx, .xlsm, .csv (Max 10 MB)</div>
+        <button type="button" class="btn pri mt" id="xlPickBtn">＋ ${state.filename ? (lang === 'bn' ? 'অন্য Excel বাছাই করুন' : 'Choose Different Excel') : (lang === 'bn' ? 'Add an Excel (.xlsx / .csv)' : 'Add an Excel (.xlsx / .csv)')}</button>
+      </div>
+      ${state.error ? `<div class="card bad mt" style="border-color:var(--bad)">${esc(state.error)}</div>` : ''}
+
+      ${state.drafts.length ? `<div class="card mt" style="background:var(--hov)">
+        <div class="row" style="align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px">
+          <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap">
+            <label class="chk fit"><input type="checkbox" id="xlImpRowsChk" ${state.importRows ? 'checked' : ''}><span><b>${lang === 'bn' ? 'Excel-এর সারির ডাটা মাসে ইমপোর্ট করুন:' : 'Also import Excel rows into Month:'}</b></span></label>
+            <input type="month" id="xlTargetYm" value="${esc(state.targetYm)}" style="width:auto" ${state.importRows ? '' : 'disabled'}>
+          </div>
+          <button type="button" class="btn pri" id="xlBuildBtn">✔ ${lang === 'bn' ? 'সফটওয়্যার তৈরি ও সেভ করুন' : 'Create & Open Software'}</button>
+        </div>
+      </div>
+      <div class="mt">${state.drafts.map((d, di) => `<div class="cs-card" style="border-left:4px solid ${d.include ? 'var(--pri)' : 'var(--bd)'}">
+        <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:8px">
+          <label class="chk fit"><input type="checkbox" data-xd="${di}:include" ${d.include ? 'checked' : ''}><span><b style="font-size:15px">Sheet: ${esc(d.sheetName)}</b></span></label>
+          <span class="pill">${d.columns.length} cols · ${d.rows.length} rows${d.ignoredSummaryRows ? ` · ${d.ignoredSummaryRows} total row skipped` : ''}</span>
+        </div>
+        ${d.include ? `<div class="row" style="align-items:flex-end;flex-wrap:wrap">
+          <div><label>Software Name (EN)</label><input data-xd="${di}:name" value="${esc(d.name)}"></div>
+          <div><label>Name (বাংলা)</label><input data-xd="${di}:nameBn" value="${esc(d.nameBn)}" placeholder="বাংলা নাম (ঐচ্ছিক)"></div>
+          <div><label><b>${lang === 'bn' ? 'কোথায় তৈরি হবে? (Placement)' : 'Where to Add? (Placement)'}</b></label><select data-xd="${di}:placement">
+            <option value="both" ${d.placement === 'both' ? 'selected' : ''}>Both (POL State + Sidebar Menubar)</option>
+            <option value="menu" ${d.placement === 'menu' ? 'selected' : ''}>Sidebar Menubar Only (Standalone Software)</option>
+            <option value="pol" ${d.placement === 'pol' ? 'selected' : ''}>POL State Only (Inside POL Reports)</option>
+          </select></div>
+          <div style="max-width:155px"><label>Sidebar Icon</label><select data-xd="${di}:icon">
+            ${icons.map(([k, lb]) => `<option value="${k}" ${d.icon === k ? 'selected' : ''}>${lb}</option>`).join('')}
+          </select></div>
+          <div style="max-width:155px"><label>Access Role</label><select data-xd="${di}:minRole">
+            <option value="view" ${d.minRole === 'view' ? 'selected' : ''}>All Users</option>
+            <option value="moderator" ${d.minRole === 'moderator' ? 'selected' : ''}>Admin & Moderator</option>
+            <option value="admin" ${d.minRole === 'admin' ? 'selected' : ''}>Admin Only</option>
+          </select></div>
+        </div>
+        <div class="row mt" style="align-items:flex-end;background:var(--card);padding:8px 10px;border-radius:8px;border:1px solid var(--bd)">
+          <div style="max-width:130px"><label>Header Row #</label><input type="number" min="1" max="30" data-xd="${di}:headerRow" value="${d.headerRow}"></div>
+          <div class="fit"><button type="button" class="btn sm" data-xreparse="${di}">↻ ${lang === 'bn' ? 'হেডার সারি পরিবর্তন' : 'Re-apply Header Row'}</button></div>
+          <div class="muted" style="font-size:12px">${lang === 'bn' ? 'কলামের নাম অন্য সারিতে থাকলে সারি নম্বর বদলে Re-apply দিন।' : 'If column headers are on another row, enter the row # and click Re-apply.'}</div>
+        </div>
+        ${d.rawPreview.length ? `<details class="mt"><summary style="cursor:pointer;font-size:12px;color:var(--mut)">${lang === 'bn' ? 'প্রথম কয়েকটি সারি দেখুন (Header সারি চিহ্নিত করতে)' : 'Inspect Top Raw Rows (find exact Header Row #)'}</summary>
+          <div class="tw mt" style="max-height:170px"><table><tbody>${d.rawPreview.slice(0, 8).map(rp => `<tr style="${rp.rowNum === d.headerRow ? 'background:var(--soft);font-weight:700' : ''}"><td>Row ${rp.rowNum}</td>${rp.cells.map(c => `<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
+        </details>` : ''}
+        <div class="mt">
+          <div style="font-size:12px;font-weight:700;margin-bottom:6px">${lang === 'bn' ? 'চিহ্নিত কলাম ও ফর্মুলা (প্রয়োজনে এডিট করুন)' : 'Detected Columns & Formulas (editable)'}</div>
+          ${d.columns.map((col, ci) => `<div class="cs-col-row">
+            <span class="cl-badge" style="padding:4px 8px;background:var(--soft);color:var(--pri);border-radius:6px;font-weight:800;text-align:center">${Calc.colIndexToLetter(ci + 1)}</span>
+            <input data-xc="${di}:${ci}:title" value="${esc(col.title)}">
+            <select data-xc="${di}:${ci}:type">
+              <option value="text" ${col.type === 'text' ? 'selected' : ''}>Text</option>
+              <option value="date" ${col.type === 'date' ? 'selected' : ''}>Date</option>
+              <option value="number" ${col.type === 'number' ? 'selected' : ''}>Number</option>
+              <option value="formula" ${col.type === 'formula' ? 'selected' : ''}>Formula (=)</option>
+            </select>
+            <input data-xc="${di}:${ci}:formula" value="${esc(col.formula || '')}" placeholder="e.g. C*D or SUM(B:D)" ${col.type === 'formula' ? '' : 'disabled style="opacity:.45"'}>
+            <label class="chk fit"><input type="checkbox" data-xc="${di}:${ci}:total" ${col.total ? 'checked' : ''}><span>Total</span></label>
+            <button type="button" class="btn sm danger" data-xcdel="${di}:${ci}">✕</button>
+          </div>`).join('')}
+          <button type="button" class="btn sm mt" data-xcadd="${di}">＋ ${lang === 'bn' ? 'কলাম যোগ' : 'Add Column'}</button>
+        </div>
+        ${renderPreviewTable(d)}` : ''}
+      </div>`).join('')}</div>` : ''}
+
+      ${existingList ? `<div class="set-sec mt">
+        <div class="row" style="justify-content:space-between;align-items:center">
+          <h4 style="margin:0">${lang === 'bn' ? 'বর্তমানে যুক্ত এক্সেল / কাস্টম সফটওয়্যারসমূহ' : 'Installed Custom & Excel Modules'}</h4>
+          <button type="button" class="btn sm" id="xlGoMaster">⚙ ${lang === 'bn' ? 'এডিট / Placement বদলান' : 'Edit in Formulas & Menus'}</button>
+        </div>
+        <ul style="margin:8px 0 0 18px;display:grid;gap:6px">${existingList}</ul>
+      </div>` : ''}`;
+
+    const inp = $('#xlFileInp', container), drop = $('#xlDrop', container), pick = $('#xlPickBtn', container);
+    if (pick && inp) pick.onclick = e => { e.stopPropagation(); inp.click(); };
+    if (drop && inp) {
+      drop.onclick = e => { if (e.target === drop || e.target.closest('.xl-drop-ic')) inp.click(); };
+      drop.ondragover = e => { e.preventDefault(); drop.classList.add('drag'); };
+      drop.ondragleave = () => drop.classList.remove('drag');
+      drop.ondrop = e => { e.preventDefault(); drop.classList.remove('drag'); if (e.dataTransfer.files[0]) handleFile(e.dataTransfer.files[0]); };
+      inp.onchange = () => { if (inp.files[0]) handleFile(inp.files[0]); };
+    }
+    const gm = $('#xlGoMaster', container);
+    if (gm) gm.onclick = () => { SETTAB = 'master'; pgSettings(); };
+
+    const impChk = $('#xlImpRowsChk', container), ymIn = $('#xlTargetYm', container);
+    if (impChk) impChk.onchange = () => { state.importRows = impChk.checked; if (ymIn) ymIn.disabled = !state.importRows; };
+    if (ymIn) ymIn.onchange = () => { state.targetYm = ymIn.value || curYM(); };
+
+    $$('[data-xd]', container).forEach(el => el.oninput = () => {
+      const [di, k] = el.dataset.xd.split(':');
+      state.drafts[+di][k] = el.type === 'checkbox' ? el.checked : (k === 'headerRow' ? (+el.value || 1) : el.value);
+      if (k === 'include') draw();
+    });
+    $$('[data-xreparse]', container).forEach(b => b.onclick = () => reparseHeaderRow(+b.dataset.xreparse));
+    $$('[data-xc]', container).forEach(el => el.oninput = () => {
+      const [di, ci, k] = el.dataset.xc.split(':');
+      const col = state.drafts[+di].columns[+ci];
+      col[k] = el.type === 'checkbox' ? el.checked : el.value;
+      if (k === 'type') draw();
+    });
+    $$('[data-xcdel]', container).forEach(b => b.onclick = () => {
+      const [di, ci] = b.dataset.xcdel.split(':').map(Number);
+      state.drafts[di].columns.splice(ci, 1);
+      draw();
+    });
+    $$('[data-xcadd]', container).forEach(b => b.onclick = () => {
+      const di = +b.dataset.xcadd;
+      const idx = state.drafts[di].columns.length;
+      state.drafts[di].columns.push({ key: 'col' + idx + '_' + Date.now().toString(36), title: 'Column ' + Calc.colIndexToLetter(idx + 1), type: 'number', formula: '', total: true });
+      draw();
+    });
+
+    const buildBtn = $('#xlBuildBtn', container);
+    if (buildBtn) buildBtn.onclick = async () => {
+      const selected = state.drafts.filter(d => d.include && d.columns.length);
+      if (!selected.length) return toast(lang === 'bn' ? 'অন্তত একটি শিট বাছাই করুন' : 'Select at least one sheet with columns', 1);
+      if (selected.some(d => !d.name.trim())) return toast(lang === 'bn' ? 'সফটওয়্যারের নাম দিন' : 'Enter a Software Name for each sheet', 1);
+      const newSheets = selected.map(d => ({
+        id: d.id,
+        name: d.name.trim(),
+        nameBn: d.nameBn.trim(),
+        active: true,
+        placement: d.placement || 'both',
+        icon: d.icon || 'sheet',
+        minRole: d.minRole || 'view',
+        sourceFile: state.filename,
+        columns: d.columns
+      }));
+      const rowsMap = {};
+      if (state.importRows) {
+        selected.forEach(d => { if (d.rows.length) rowsMap[d.id] = d.rows; });
+      }
+      buildBtn.disabled = true;
+      try {
+        await onCreateModules(newSheets, state.importRows ? state.targetYm : '', rowsMap);
+      } finally {
+        buildBtn.disabled = false;
+      }
+    };
+  };
+  draw();
+}
+

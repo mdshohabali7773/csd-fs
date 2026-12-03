@@ -84,8 +84,18 @@
     f: ['Sl No', 'Date', 'Octane (L)', 'Rate', 'Total (Tk)', 'Diesel (L)', 'Rate', 'Total (Tk)', 'Gross Total', 'Octane Purch (L)', 'Rate', 'Taka', 'Diesel Purch (L)', 'Rate', 'Taka', 'Total Profit', 'Rmk'],
     b: ['Section / Particulars', 'Octane (Ltr)', 'Diesel (Ltr)', 'Total Qty (Ltr)', 'Amount (Tk)', 'Remarks']
   };
+  const HEADS_BN = {
+    p: ['ক্রম', 'তারিখ', 'চেক নং', 'চেক এমাউন্ট', 'পে অর্ডার নং', 'ডিজেল (লিটার)', 'ডিজেল রেট', 'ডিজেল মোট', 'অকটেন (লিটার)', 'অকটেন রেট', 'অকটেন মোট', 'মোট তেল (লিটার)', 'মোট ক্রয় মূল্য', 'পার্থক্য (-/+)', 'চেক ✗/✓', 'ডিপোর নাম', 'মোট লরি'],
+    a: ['ক্রম', 'তারিখ', 'অকটেন (লিটার)', 'ডিজেল (লিটার)', 'টিবিএল', 'ইবিএল', 'সিটি', 'বিএন কিউআর', 'ক্রেডিট', 'মোট ক্রেডিট', 'ক্যাশ', 'মোট বিক্রি', 'পার্টস টিবিএল', 'পার্টস ইবিএল', 'পার্টস সিটি', 'পার্টস বিএন কিউআর', 'পার্টস ক্রেডিট', 'পার্টস ক্যাশ', 'পার্টস মোট বিক্রি', 'মন্তব্য'],
+    g: ['পণ্যের নাম', 'বিবরণ', 'পরিমাণ (ওপেনিং)', 'পরিমাণ (ক্রয়)', 'মোট স্টক পরিমাণ', 'দর', 'মোট টাকা'],
+    s: ['বিবরণ', 'ওপেনিং স্টক (লিটার)', 'গ্রহণ (লিটার)', 'মোট (লিটার)', 'মোট বিক্রি (লিটার)', 'বিক্রয় মূল্য', 'মোট বিক্রি টাকা', 'ক্রয় মূল্য', 'বিক্রিত পণ্যের ব্যয়', 'সমাপনী স্টক (লিটার)', 'সমাপনী স্টক টাকা', 'গ্রস প্রফিট'],
+    m: ['ক্রম', 'তারিখ', 'অকটেন (লি.)', 'রেট', 'মোট (টাকা)', 'ডিজেল (লি.)', 'রেট', 'মোট (টাকা)', 'সর্বমোট', 'মন্তব্য'],
+    f: ['ক্রম', 'তারিখ', 'অকটেন (লি.)', 'রেট', 'মোট (টাকা)', 'ডিজেল (লি.)', 'রেট', 'মোট (টাকা)', 'সর্বমোট', 'অকটেন ক্রয় (লি.)', 'রেট', 'টাকা', 'ডিজেল ক্রয় (লি.)', 'রেট', 'টাকা', 'মোট লাভ', 'মন্তব্য'],
+    b: ['বিভাগ / বিবরণ', 'অকটেন (লিটার)', 'ডিজেল (লিটার)', 'মোট পরিমাণ (লিটার)', 'টাকা', 'মন্তব্য']
+  };
   const ORDER = ['p', 'a', 'g', 's', 'm', 'f', 'b'];
   const TITLES = { p: 'Purchase', a: 'Daily Sale State', g: 'Gross Profit (GP)', s: 'Stock Report', m: 'Daily Sale Report', f: 'Daily Profit State', b: 'Balance Sheet' };
+  const TITLES_BN = { p: 'পারচেজ', a: 'ডেইলি সেল স্টেট', g: 'গ্রস প্রফিট (GP)', s: 'স্টক রিপোর্ট', m: 'ডেইলি সেল রিপোর্ট', f: 'ডেইলি প্রফিট স্টেট', b: 'ব্যালেন্স শিট' };
 
   const SUB_KEYS = {
     a: ['', '', '', '', 'A', 'B', 'C', 'D', 'E', 'F=A+B+C+D+E', 'G', 'H=F+G', 'I', 'J', 'K', 'L', 'M', 'N', 'O=SUM(I:N)', ''],
@@ -93,8 +103,8 @@
     f: ['', '', 'A', 'B', 'C=AxB', 'D', 'E', 'F=DxE', 'G=C+F', 'H=A', 'I', 'J=HxI', 'K=D', 'L', 'M=KxL', 'N=G-J-M', '']
   };
 
-  function getHeads(k, S) {
-    const def = HEADS[k] || [];
+  function getHeads(k, S, lang) {
+    const def = (lang === 'bn' && HEADS_BN[k]) ? HEADS_BN[k] : (HEADS[k] || []);
     const custom = S && S.sheetColNames && Array.isArray(S.sheetColNames[k]) ? S.sheetColNames[k] : null;
     if (!custom) return def;
     return def.map((h, i) => (custom[i] && String(custom[i]).trim()) ? String(custom[i]).trim() : h);
@@ -107,6 +117,7 @@
       if (lang !== 'bn' && custom.en && String(custom.en).trim()) return String(custom.en).trim();
       if (custom.en && String(custom.en).trim()) return String(custom.en).trim();
     }
+    if (lang === 'bn' && TITLES_BN[k]) return TITLES_BN[k];
     return TITLES[k] || k;
   }
 
@@ -376,18 +387,19 @@
         let expr = String(col.formula || '').replace(/^\s*=/, '').trim();
         if (!expr) { vals[L] = 0; return; }
         try {
-          expr = expr.replace(/\{r\}/gi, String(rowNum));
-          // SUM(A:D) or SUM(A5:D5)
-          expr = expr.replace(/\bSUM\s*\(\s*([A-Z]{1,2})\d*\s*:\s*([A-Z]{1,2})\d*\s*\)/gi, (_, c1, c2) => {
+          expr = expr.replace(/\$/g, '').replace(/\{r\}/gi, String(rowNum));
+          // SUM(A:D) / SUM(A5:D5) and AVERAGE(A:D)
+          expr = expr.replace(/\b(SUM|AVERAGE)\s*\(\s*([A-Z]{1,2})\d*\s*:\s*([A-Z]{1,2})\d*\s*\)/gi, (_, fname, c1, c2) => {
             const a = letterToColIndex(c1.toUpperCase()), b = letterToColIndex(c2.toUpperCase());
-            let s = 0;
-            for (let k = Math.min(a, b); k <= Math.max(a, b); k++) s += n(vals[colIndexToLetter(k + 1)]);
-            return String(s);
+            const lo = Math.min(a, b), hi = Math.max(a, b);
+            let s = 0, cnt = 0;
+            for (let k = lo; k <= hi; k++) { s += n(vals[colIndexToLetter(k + 1)]); cnt++; }
+            return String(fname.toUpperCase() === 'AVERAGE' && cnt ? s / cnt : s);
           });
           // Replace column refs like B5, AB12, or bare column letters B, C
-          expr = expr.replace(/\b([A-Z]{1,2})(\d+)?\b/g, (m, colRef, rDigits) => {
+          expr = expr.replace(/\b([A-Z]{1,2})(\d+)?\b/g, (m, colRef) => {
             const up = colRef.toUpperCase();
-            if (['SUM', 'ABS', 'ROUND', 'MAX', 'MIN', 'IF'].includes(up)) return m;
+            if (['SUM', 'AVERAGE', 'ABS', 'ROUND', 'MAX', 'MIN', 'IF'].includes(up)) return m;
             if (hasVal(vals[up]) || vals[up] === 0) return String(n(vals[up]));
             return '0';
           });
@@ -399,7 +411,7 @@
             IF: (cond, a, b) => (cond ? a : b)
           };
           if (!/^[0-9+\-*/().,<>=!&|?: \tA-Z_]+$/i.test(expr)) { vals[L] = 0; return; }
-          const jsExpr = expr.replace(/(?<![<>!=])=(?!=)/g, '===');
+          const jsExpr = expr.replace(/<>/g, '!==').replace(/(?<![<>!=])=(?!=)/g, '===');
           const out = Function('ABS', 'ROUND', 'MAX', 'MIN', 'IF', `"use strict"; return (${jsExpr});`)(fn.ABS, fn.ROUND, fn.MAX, fn.MIN, fn.IF);
           vals[L] = Number.isFinite(Number(out)) ? Number(out) : 0;
         } catch {
@@ -410,5 +422,49 @@
     return vals;
   }
 
-  return { dates, rates, day, compute, addT, sheetsModel, getHeads, getTitle, colIndexToLetter, evalCustomRow, HEADS, ORDER, TITLES, SUB_KEYS };
+  const SHEET_TEXT_BN = {
+    'Total': 'মোট', 'Avg': 'গড়',
+    'Octane': 'অকটেন', 'OCTANE': 'অকটেন', 'Diesel': 'ডিজেল', 'DIESEL': 'ডিজেল',
+    'Opening': 'ওপেনিং', 'Purchase': 'ক্রয়',
+    'Total Stock Amount': 'মোট স্টক পরিমাণ', 'Less: Closing Stock': 'বাদ: সমাপনী স্টক', 'Cost': 'খরচ',
+    'Add: P/O & BC Charge': 'যোগ: পি/ও ও বিসি চার্জ', 'Cost of Goods Sold': 'বিক্রিত পণ্যের ব্যয়',
+    'Sale': 'বিক্রি', 'Gross Profit': 'গ্রস প্রফিট',
+    'Particular': 'বিবরণ', 'Litre': 'লিটার', 'Taka': 'টাকা', 'Rate / Price': 'দর / মূল্য',
+    'Octane Shortage / Surplus': 'অকটেন ঘাটতি / উদ্বৃত্ত', 'Diesel Shortage / Surplus': 'ডিজেল ঘাটতি / উদ্বৃত্ত',
+    'Add: PO Charge': 'যোগ: পিও চার্জ', 'GP Difference': 'জিপি পার্থক্য',
+    'Octane (Opening)': 'অকটেন (ওপেনিং)', 'Total Octane': 'মোট অকটেন',
+    'Diesel (Opening)': 'ডিজেল (ওপেনিং)', 'Total Diesel': 'মোট ডিজেল',
+    'Total Octane+Diesel': 'মোট অকটেন+ডিজেল', 'Motor Parts': 'মোটর পার্টস', 'Grand Total': 'সর্বমোট',
+    'Original Balance': 'মূল ব্যালেন্স', 'On Ground': 'মাঠে বাস্তব', 'On Ground (Actual)': 'মাঠে বাস্তব (প্রকৃত)',
+    'Diesel Surplus': 'ডিজেল উদ্বৃত্ত', 'Octane shortage': 'অকটেন ঘাটতি', 'Tk.': 'টাকা',
+    'Book closing (Ltr)': 'বই অনুযায়ী সমাপনী (লিটার)', 'On ground (actual Ltr)': 'মাঠে বাস্তব (প্রকৃত লিটার)',
+    'Shortage(-) / Surplus(+) this month': 'চলতি মাসে ঘাটতি(-) / উদ্বৃত্ত(+)',
+    'Previous month balance': 'আগের মাসের ব্যালেন্স', 'Net Shortage / Surplus': 'নিট ঘাটতি / উদ্বৃত্ত',
+    '1. Purchase Summary': '১. ক্রয় সারসংক্ষেপ',
+    'Fuel Purchased (Ltr & Amount)': 'জ্বালানি ক্রয় (লিটার ও টাকা)',
+    'Check Amount & Difference (-/+)': 'চেকের পরিমাণ ও পার্থক্য (-/+)',
+    '2. Daily Sale State (Audit) Summary': '২. ডেইলি সেল স্টেট (অডিট) সারসংক্ষেপ',
+    'Fuel Audit: Credit / Cash / Total': 'জ্বালানি অডিট: ক্রেডিট / ক্যাশ / মোট',
+    'Motor Parts Audit Total': 'মোটর পার্টস অডিট মোট',
+    'Total Audit Collection (Fuel + Parts)': 'মোট অডিট সংগ্রহ (জ্বালানি + পার্টস)',
+    '3. Gross Profit (GP) Summary': '৩. গ্রস প্রফিট (GP) সারসংক্ষেপ',
+    'Opening Stock': 'ওপেনিং স্টক', 'Purchase Stock': 'ক্রয় স্টক',
+    'Cost of Goods Sold (incl. P/O & BC Charge)': 'বিক্রিত পণ্যের ব্যয় (পি/ও ও বিসি চার্জসহ)',
+    'Fuel Gross Profit (GP)': 'জ্বালানি গ্রস প্রফিট (GP)',
+    'Shortage / Surplus & GP Difference': 'ঘাটতি / উদ্বৃত্ত ও জিপি পার্থক্য',
+    '4. Stock Report Summary': '৪. স্টক রিপোর্ট সারসংক্ষেপ',
+    'Total Fuel Sold': 'মোট জ্বালানি বিক্রি', 'On Ground Actual Stock': 'মাঠে প্রকৃত স্টক',
+    'Net Shortage(-) / Surplus(+)': 'নিট ঘাটতি(-) / উদ্বৃত্ত(+)',
+    'Motor Parts Profit (Sale - COGS)': 'মোটর পার্টস লাভ (বিক্রি - খরচ)',
+    '5 & 6. Daily Sale & Daily Profit State': '৫ ও ৬. ডেইলি সেল ও ডেইলি প্রফিট স্টেট',
+    'Daily Sale Report Total': 'ডেইলি সেল রিপোর্ট মোট',
+    'Daily Profit State (Purchase Cost vs Profit)': 'ডেইলি প্রফিট স্টেট (ক্রয় খরচ বনাম লাভ)',
+    '7. Overall Net Balance Summary': '৭. সামগ্রিক নিট ব্যালেন্স সারসংক্ষেপ',
+    'Total Revenue (Fuel + Motor Parts)': 'মোট আয় (জ্বালানি + মোটর পার্টস)',
+    'Total Cost (Fuel COGS + Parts COGS + P/O)': 'মোট খরচ (জ্বালানি + পার্টস + পি/ও)',
+    'NET PROFIT / BALANCE': 'নিট লাভ / ব্যালেন্স',
+    'Edited Closing': 'সম্পাদিত সমাপনী', 'Auto Closing': 'অটো সমাপনী'
+  };
+
+  return { dates, rates, day, compute, addT, sheetsModel, getHeads, getTitle, colIndexToLetter, evalCustomRow, HEADS, HEADS_BN, ORDER, TITLES, TITLES_BN, SUB_KEYS, SHEET_TEXT_BN };
 });

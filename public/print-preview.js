@@ -280,6 +280,7 @@
               <span class="pp-save-note" id="ppSaveMsg"></span>
               <button type="button" class="pp-btn" id="ppReset">↺ ${L.reset}</button>
               <button type="button" class="pp-btn danger" id="ppCancel">✕ ${L.cancel}</button>
+              <button type="button" class="pp-btn acc" id="ppPdf">📄 PDF</button>
               <button type="button" class="pp-btn pri" id="ppPrint">🖨 ${L.print}</button>
             </div>
           </div>
@@ -545,6 +546,52 @@
       syncInputsFromPrefs();
       applyStyles();
       persistPrefs(true);
+    };
+
+    el('ppPdf').onclick = async () => {
+      persistPrefs(true);
+      const orient = getOrient();
+      const fname = (origHeaders.title || 'CSD-Document').replace(/[^\w\u0980-\u09FF\- ]+/g, '_') + '.pdf';
+      if (typeof global.downloadHtmlAsPdf === 'function') {
+        const ok = await global.downloadHtmlAsPdf(zoomEl.innerHTML, fname, orient);
+        if (!ok) global.print(); // last resort: browser "Save as PDF"
+        return;
+      }
+      const ensureLib = () => global.html2pdf ? Promise.resolve() : new Promise((res, rej) => {
+        const s = document.createElement('script');
+        s.src = '/vendor/html2pdf.bundle.min.js';
+        s.onload = res; s.onerror = rej;
+        document.head.appendChild(s);
+      });
+      try {
+        await ensureLib();
+        const wrap = document.createElement('div');
+        wrap.style.cssText = 'position:fixed;left:-10000px;top:0;background:#fff;color:#000;width:' + (orient === 'landscape' ? '1060px' : '760px') + ';padding:12px;';
+        wrap.innerHTML = zoomEl.innerHTML;
+        document.body.appendChild(wrap);
+        const blob = await global.html2pdf().set({
+          margin: [prefs.marginTop || 5, prefs.marginRight || 5, prefs.marginBottom || 5, prefs.marginLeft || 5],
+          filename: fname,
+          image: { type: 'jpeg', quality: 0.96 },
+          html2canvas: {
+            scale: 2, useCORS: true, backgroundColor: '#ffffff',
+            onclone: doc => {
+              doc.querySelectorAll('link[rel="stylesheet"]').forEach(l => l.remove());
+              const st = doc.createElement('style');
+              st.textContent = 'body{font-family:"Noto Sans Bengali",Arial,sans-serif;color:#000;background:#fff}table{width:100%;border-collapse:collapse;font-size:' + prefs.fontSize + 'px}th,td{border:1px solid #444;padding:' + prefs.cellPadV + 'px ' + prefs.cellPadH + 'px;color:#000;background:#fff}th{background:#d9e2f3;text-align:center}tr.tot td{font-weight:800;background:#e2efda}tr.bs-sec td{font-weight:700;background:#f2f4f8}.ps .ph1{text-align:center;margin-bottom:6px}.ps .ph1 img{height:' + prefs.logoHeight + 'px}.ps h2{font-size:14px;text-align:center;margin:4px 0 8px}.pp-x,.no-pr{display:none!important}';
+              doc.head.appendChild(st);
+            }
+          },
+          jsPDF: { unit: 'mm', format: (prefs.size || 'a4').toLowerCase(), orientation: orient }
+        }).from(wrap).outputPdf('blob');
+        wrap.remove();
+        const url = URL.createObjectURL(new Blob([blob], { type: 'application/octet-stream' }));
+        const a = document.createElement('a'); a.href = url; a.download = fname; a.style.display = 'none';
+        document.body.appendChild(a); a.click();
+        setTimeout(() => { a.remove(); URL.revokeObjectURL(url); }, 60000);
+      } catch {
+        global.print();
+      }
     };
 
     el('ppPrint').onclick = () => {

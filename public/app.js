@@ -3,7 +3,59 @@
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const n = v => Number(v) || 0;
-const fm = v => typeof v === 'number' ? v.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : (v ?? '');
+const BN_DIGITS = ['০', '১', '২', '৩', '৪', '৫', '৬', '৭', '৮', '৯'];
+const BN_MONTHS = ['জানুয়ারি', 'ফেব্রুয়ারি', 'মার্চ', 'এপ্রিল', 'মে', 'জুন', 'জুলাই', 'আগস্ট', 'সেপ্টেম্বর', 'অক্টোবর', 'নভেম্বর', 'ডিসেম্বর'];
+const BN_MONTHS_SHORT = ['জানু', 'ফেব্রু', 'মার্চ', 'এপ্রিল', 'মে', 'জুন', 'জুলাই', 'আগস্ট', 'সেপ্টে', 'অক্টো', 'নভে', 'ডিসে'];
+const EN_MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const EN_SHORT_MAP = { Jan: 0, Feb: 1, Mar: 2, Apr: 3, May: 4, Jun: 5, Jul: 6, Aug: 7, Sep: 8, Oct: 9, Nov: 10, Dec: 11 };
+const toBnNum = v => (typeof lang !== 'undefined' && lang === 'bn') ? String(v ?? '').replace(/[0-9]/g, d => BN_DIGITS[+d]) : String(v ?? '');
+const fi = v => toBnNum(v);
+const fm = v => typeof v === 'number' ? toBnNum(v.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })) : (v ?? '');
+function periodLabel(p) {
+  if (typeof p === 'string' && /^\d{4}-\d{2}$/.test(p)) {
+    const [y, m] = p.split('-').map(Number);
+    if (typeof lang !== 'undefined' && lang === 'bn') return `${BN_MONTHS[m - 1] || m} ${toBnNum(y)}`;
+    return `${EN_MONTHS[m - 1] || m} ${y}`;
+  }
+  if (p && typeof p === 'object') {
+    return (typeof lang !== 'undefined' && lang === 'bn') ? `${toBnNum(p.from)} → ${toBnNum(p.to)}` : `${p.from} → ${p.to}`;
+  }
+  return String(p || '');
+}
+const monthBnHint = ym => (typeof lang !== 'undefined' && lang === 'bn' && ym) ? `<span class="pill" style="white-space:nowrap">${esc(periodLabel(ym))}</span>` : '';
+function trRole(r) {
+  const nr = r === 'admin' ? 'admin' : (r === 'moderator' || r === 'staff' || r === 'ithead' || r === 'management' ? 'moderator' : 'view');
+  return t('role_' + nr);
+}
+function trSheet(v) {
+  if (typeof v !== 'string' || typeof lang === 'undefined' || lang !== 'bn') return v;
+  if (window.Calc && Calc.SHEET_TEXT_BN && Calc.SHEET_TEXT_BN[v]) return Calc.SHEET_TEXT_BN[v];
+  let m = /^([A-Za-z]{3})\s+(\d{2})\s+(Surplus|Shortage)$/i.exec(v.trim());
+  if (m) {
+    const mi = EN_SHORT_MAP[m[1].slice(0, 1).toUpperCase() + m[1].slice(1).toLowerCase()];
+    const mon = mi !== undefined ? BN_MONTHS_SHORT[mi] : m[1];
+    const lbl = m[3].toLowerCase() === 'surplus' ? 'উদ্বৃত্ত' : 'ঘাটতি';
+    return `${mon} ${toBnNum(m[2])} ${lbl}`;
+  }
+  if (/^\d{2}-\d{2}$/.test(v) || /^\d{4}-\d{2}-\d{2}$/.test(v)) return toBnNum(v);
+  if (/^(Lorry:|Diff:|Credit:|Total Stock Tk:|P\/O Charge:|Sale:|Oct:|COGS:|Day Cost:)/i.test(v)) {
+    const rep = v
+      .replace(/\bLorry:/g, 'লরি:')
+      .replace(/\bDiff:/g, 'পার্থক্য:')
+      .replace(/\bCredit:/g, 'ক্রেডিট:')
+      .replace(/\bCash:/g, 'ক্যাশ:')
+      .replace(/\bTotal Stock Tk:/g, 'মোট স্টক টাকা:')
+      .replace(/\bP\/O Charge:/g, 'পি/ও চার্জ:')
+      .replace(/\bSale:/g, 'বিক্রি:')
+      .replace(/\bOct:/g, 'অকটেন:')
+      .replace(/\bDsl:/g, 'ডিজেল:')
+      .replace(/\bCOGS:/g, 'ব্যয়:')
+      .replace(/\bClosing:/g, 'সমাপনী:')
+      .replace(/\bDay Cost:/g, 'দৈনিক খরচ:');
+    return toBnNum(rep);
+  }
+  return v;
+}
 const fmtInStr = (val, blur) => {
   const s = String(val ?? '').replace(/,/g, '');
   if (s === '') return '';
@@ -64,7 +116,12 @@ const ICON_PATHS = {
   mail: '<rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 6-10 7L2 6"/>',
   building: '<rect x="4" y="2" width="16" height="20" rx="1"/><path d="M9 22v-4h6v4M8 6h.01M16 6h.01M12 6h.01M8 10h.01M16 10h.01M12 10h.01M8 14h.01M16 14h.01M12 14h.01"/>',
   map: '<path d="M1 6v16l7-4 8 4 7-4V2l-7 4-8-4-7 4z"/><path d="M8 2v16M16 6v16"/>',
-  salary: '<rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M6 12h.01M18 12h.01"/>'
+  salary: '<rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M6 12h.01M18 12h.01"/>',
+  sheet: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18M9 3v18"/>',
+  fuel: '<path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z"/>',
+  calc: '<rect x="4" y="2" width="16" height="20" rx="2"/><line x1="8" y1="6" x2="16" y2="6"/><line x1="8" y1="11" x2="8.01" y2="11"/><line x1="12" y1="11" x2="12.01" y2="11"/><line x1="16" y1="11" x2="16.01" y2="11"/><line x1="8" y1="15" x2="8.01" y2="15"/><line x1="12" y1="15" x2="12.01" y2="15"/><line x1="16" y1="15" x2="16.01" y2="15"/>',
+  box: '<path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/>',
+  cash: '<path d="M21 12V7H5a2 2 0 0 1 0-4h14v4"/><path d="M3 5v14a2 2 0 0 0 2 2h16v-5"/><path d="M18 12a2 2 0 0 0 0 4h4v-4Z"/>'
 };
 const svgIcon = k => `<svg class="ico" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON_PATHS[k] || ''}</svg>`;
 
@@ -96,17 +153,42 @@ async function api(p, o = {}) {
 }
 function toast(m, err) { const d = document.createElement('div'); d.className = 'toast' + (err ? ' err' : ''); d.textContent = m; $('#toasts').append(d); setTimeout(() => d.remove(), 3200); }
 
-function triggerBlobDownload(blob, filename) {
-  const url = URL.createObjectURL(blob);
+function triggerBlobDownload(blob, filename, forceOctet) {
+  const isPdf = /\.pdf$/i.test(filename) || blob.type === 'application/pdf';
+  const outBlob = (forceOctet || isPdf) ? new Blob([blob], { type: 'application/octet-stream' }) : blob;
+  const url = URL.createObjectURL(outBlob);
+  const safeName = String(filename || 'download').replace(/[\\/:*?"<>|]+/g, '-');
+  const inFrame = (() => { try { return window.self !== window.top; } catch { return true; } })();
+  const ios = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  a.rel = 'noopener';
-  a.style.display = 'none';
+  a.href = url; a.download = safeName; a.rel = 'noopener'; a.style.display = 'none';
   document.body.appendChild(a);
   a.click();
-  setTimeout(() => { a.remove(); URL.revokeObjectURL(url); }, 8000);
+  // Some embedded / iOS browsers silently ignore a[download]; open the file in a tab so the user can still save it.
+  if ((inFrame || ios) && isPdf) {
+    const pdfUrl = URL.createObjectURL(new Blob([blob], { type: 'application/pdf' }));
+    try { window.open(pdfUrl, '_blank'); } catch { }
+    setTimeout(() => URL.revokeObjectURL(pdfUrl), 120000);
+  }
+  setTimeout(() => { a.remove(); URL.revokeObjectURL(url); }, 120000);
 }
+
+/* Load the client-side PDF engine (local copy first, then CDNs). Resolves true/false. */
+let _pdfLibP = null;
+function loadPdfLib() {
+  if (window.html2pdf) return Promise.resolve(true);
+  if (_pdfLibP) return _pdfLibP;
+  const srcs = ['/vendor/html2pdf.bundle.min.js', 'https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.3/html2pdf.bundle.min.js', 'https://cdn.jsdelivr.net/npm/html2pdf.js@0.10.3/dist/html2pdf.bundle.min.js'];
+  const tryOne = src => new Promise(res => {
+    const s = document.createElement('script'); let done = false;
+    const fin = ok => { if (!done) { done = true; clearTimeout(tm); res(ok && !!window.html2pdf); } };
+    const tm = setTimeout(() => fin(false), 12000);
+    s.src = src; s.onload = () => fin(true); s.onerror = () => fin(false); document.head.appendChild(s);
+  });
+  _pdfLibP = (async () => { for (const s of srcs) { if (await tryOne(s)) return true; } return false; })().then(ok => { if (!ok) _pdfLibP = null; return ok; });
+  return _pdfLibP;
+}
+window.loadPdfLib = loadPdfLib;
 
 function postPrintForm(html, orient = 'portrait', title = 'Document', margin = '5mm') {
   const f = document.createElement('form');
@@ -158,43 +240,117 @@ async function downloadFile(url, fallbackName) {
   toast(t('saved_ok') || 'Downloaded');
 }
 
-async function downloadPdfFromHtml(elementOrHtml, filename = 'document.pdf') {
+const PDF_CLONE_CSS = `
+  *{box-sizing:border-box}
+  body{font-family:"Noto Sans Bengali","Inter","Segoe UI",Arial,sans-serif;color:#000;background:#fff;margin:0;padding:0}
+  .ps{width:100%;background:#fff;color:#000}
+  .ps .ph1{display:flex;flex-direction:column;gap:3px;align-items:center;justify-content:center;text-align:center;margin-bottom:8px}
+  .ps .ph1 img,.p-logo{height:44px;max-height:48px;object-fit:contain}
+  .ps h2,.p-title{font-size:15px;margin:4px 0 8px;text-align:center;color:#000}
+  table{width:100%;border-collapse:collapse;font-size:9.5px;background:#fff}
+  th,td{padding:3px 5px;border:1px solid #444;color:#000;background:#fff}
+  th{background:#d9e2f3;text-align:center;font-weight:700}
+  tr.tot td{font-weight:800;background:#e2efda}
+  tr.bs-sec td{font-weight:700;background:#f2f4f8}
+  tr.gap-row td{border-left:none!important;border-right:none!important;height:10px;background:#fff!important}
+  .g-fs{background:#ddebf7!important}.g-ps{background:#e2efda!important}
+  .sub-k th{background:#f2f4f8;font-size:8.5px;font-weight:700}
+  .gp-note-wrap{margin-top:10px}.gp-note-tbl{width:50%!important;margin:0!important}
+  .gp-note-tbl th,.gp-note-tbl thead th{text-align:center!important}
+  .stock-extra-grid{display:flex;gap:24px;justify-content:center;margin-top:12px}
+  .stock-extra-tbl{width:auto!important;min-width:250px;border:1.5px solid #000}
+  .stock-extra-tbl th{background:#f2f4f8}.stock-extra-tbl td:first-child{font-weight:600}.stock-extra-tbl td.n{text-align:right;font-weight:600}
+  .sal-sigs{display:flex;justify-content:space-between;gap:10px;margin-top:34px;padding:0 10px}
+  .sal-sig-box,.sal-sigs div{text-align:center;min-width:85px;border-top:1px solid #000;padding-top:4px;font-size:10px;font-weight:700}
+  .paper{background:#fff;color:#000;font-family:"Noto Sans Bengali","Times New Roman",serif;font-size:13.5px;line-height:1.65;padding:24px 30px;background-size:100% 100%;background-repeat:no-repeat}
+  .paper .lh{display:flex;align-items:center;gap:14px;border-bottom:3px solid #0f2a5c;padding-bottom:10px;margin-bottom:14px}
+  .paper .lh img{width:64px;height:64px;object-fit:contain}
+  .paper .lh h2{font-size:21px;font-weight:800;color:#0f2a5c;margin:0}
+  .paper .lh small{color:#334155;font-size:11.5px;display:block}
+  .paper .doc-badge{display:inline-block;border-radius:999px;background:#0f2a5c;color:#fff;padding:5px 20px;font-size:13px;font-weight:800;letter-spacing:1.2px;margin:10px auto}
+  .paper .meta{display:flex;justify-content:space-between;margin:12px 0;padding:6px 0;border-bottom:1px solid #cbd5e1;font-size:12.5px;color:#334155}
+  .paper .inv-box{border-left:4px solid #2563eb;background:#f1f5f9;padding:10px 14px;margin-bottom:12px;font-size:13px}
+  .paper .inv-grid{display:grid;grid-template-columns:1fr 1fr;gap:4px 16px}
+  .paper .inv-tbl{width:100%;border-collapse:collapse;margin:12px 0;font-size:12.5px}
+  .paper .inv-tbl th{background:#0f2a5c;color:#fff;border:1px solid #0f2a5c;padding:6px 8px;text-align:left}
+  .paper .inv-tbl td{border:1px solid #cbd5e1;padding:6px 8px;color:#000;background:#fff}
+  .paper .inv-sum{margin-left:auto;width:270px;border-collapse:collapse;font-size:12.5px;margin-top:8px}
+  .paper .inv-sum td{padding:5px 8px;border:1px solid #cbd5e1;color:#000;background:#fff}
+  .paper .inv-sum tr.gt td{background:#0f2a5c;color:#fff;font-weight:800;font-size:13.5px}
+  .paper .inv-codes{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-top:16px;padding-top:10px;border-top:1px dashed #cbd5e1}
+  .paper .inv-bar img{max-height:50px}.paper .inv-qr img{width:80px;height:80px;border:1px solid #cbd5e1;padding:2px;background:#fff}
+  .paper .body{white-space:pre-wrap;text-align:justify;margin:12px 0 22px;line-height:1.7}
+  .paper .sigs{display:flex;gap:28px;flex-wrap:wrap;justify-content:flex-end;margin-top:34px}
+  .paper .sg{text-align:center;min-width:140px;position:relative}
+  .paper .sg .im{height:50px;display:flex;align-items:center;justify-content:center}.paper .sg img{max-height:50px;max-width:140px}
+  .paper .sg .st{position:absolute;right:-16px;top:-6px;opacity:.85}.paper .sg .st img{max-height:68px;max-width:85px}
+  .paper .sg hr{border:0;border-top:1px solid #0f2a5c;margin:4px 0}
+`;
+
+async function downloadHtmlAsPdf(elementOrHtml, filename = 'document.pdf', orient = 'portrait') {
+  const fname = filename.endsWith('.pdf') ? filename : filename + '.pdf';
+  await loadPdfLib();
   toast(t('downloading') || 'PDF...');
-  try {
-    if (window.html2pdf) {
-      const opt = {
-        margin: [6, 6, 6, 6],
-        filename: filename.endsWith('.pdf') ? filename : filename + '.pdf',
-        image: { type: 'jpeg', quality: 0.98 },
-        html2canvas: { scale: 2, useCORS: true, logging: false },
-        jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' }
-      };
-      let el = elementOrHtml;
-      let isTemp = false;
-      if (typeof elementOrHtml === 'string') {
-        el = document.createElement('div');
-        el.innerHTML = elementOrHtml;
-        el.style.padding = '10px';
-        el.style.background = '#fff';
-        document.body.appendChild(el);
-        isTemp = true;
-      }
-      await html2pdf().set(opt).from(el).save();
-      if (isTemp) el.remove();
-      toast(t('saved_ok'));
-      return;
+  if (window.html2pdf) {
+    const wrap = document.createElement('div');
+    const pxW = orient === 'landscape' ? 1080 : 794;
+    wrap.style.cssText = `position:fixed;left:-12000px;top:0;width:${pxW}px;background:#fff;color:#000;padding:10px;z-index:-1`;
+    let isTemp = false;
+    if (typeof elementOrHtml === 'string') {
+      wrap.innerHTML = elementOrHtml;
+      document.body.appendChild(wrap);
+      isTemp = true;
+    } else {
+      wrap.appendChild(elementOrHtml.cloneNode(true));
+      document.body.appendChild(wrap);
+      isTemp = true;
     }
-  } catch (e) {
-    console.warn('html2pdf error fallback:', e);
+    try {
+      if (document.fonts) await document.fonts.ready;
+      const imgs = $$('img', wrap).filter(im => im.getAttribute('src'));
+      await Promise.all(imgs.map(im => im.complete ? 1 : new Promise(r => { im.onload = im.onerror = r; })));
+      const target = typeof elementOrHtml === 'string' && elementOrHtml.trim().startsWith('<div class="paper"')
+        ? (wrap.firstElementChild || wrap)
+        : wrap;
+      const blob = await window.html2pdf().set({
+        margin: [6, 6, 6, 6],
+        filename: fname,
+        image: { type: 'jpeg', quality: 0.96 },
+        html2canvas: {
+          scale: 2,
+          useCORS: true,
+          backgroundColor: '#ffffff',
+          logging: false,
+          windowWidth: pxW,
+          onclone: clonedDoc => {
+            clonedDoc.querySelectorAll('link[rel="stylesheet"]').forEach(l => l.remove());
+            clonedDoc.querySelectorAll('style').forEach(st => {
+              if (/color-mix/i.test(st.textContent || '')) st.remove();
+            });
+            const safeStyle = clonedDoc.createElement('style');
+            safeStyle.textContent = PDF_CLONE_CSS;
+            clonedDoc.head.appendChild(safeStyle);
+          }
+        },
+        jsPDF: { unit: 'mm', format: 'a4', orientation: orient === 'landscape' ? 'landscape' : 'portrait' },
+        pagebreak: { mode: ['css', 'legacy'] }
+      }).from(target).outputPdf('blob');
+      triggerBlobDownload(blob, fname, true);
+      toast(t('saved_ok'));
+      return true;
+    } catch (e) {
+      console.warn('html2pdf error:', e);
+      toast(lang === 'bn' ? 'PDF তৈরি করা যায়নি' : 'Could not build the PDF', 1);
+      return false;
+    } finally {
+      if (isTemp) wrap.remove();
+    }
   }
-  const htmlStr = typeof elementOrHtml === 'string' ? elementOrHtml : elementOrHtml.outerHTML;
-  const f = document.createElement('form');
-  f.method = 'POST'; f.action = '/api/print-view-form'; f.target = '_blank'; f.style.display = 'none';
-  const add = (name, val) => { const inp = document.createElement('input'); inp.type = 'hidden'; inp.name = name; inp.value = val; f.appendChild(inp); };
-  add('token', getToken()); add('html', htmlStr); add('orient', 'portrait'); add('size', 'A4'); add('margin', '8mm');
-  add('title', filename);
-  document.body.appendChild(f); f.submit(); f.remove();
+  toast(lang === 'bn' ? 'PDF ইঞ্জিন লোড হয়নি (ইন্টারনেট দেখুন)' : 'PDF engine could not be loaded (check internet)', 1);
+  return false;
 }
+window.downloadHtmlAsPdf = downloadHtmlAsPdf;
+const downloadPdfFromHtml = (el, fname, orient) => downloadHtmlAsPdf(el, fname, orient);
 
 function applyTheme() {
   const h = document.documentElement; h.dataset.theme = theme || S.theme || 'light'; h.lang = lang === 'bn' ? 'bn' : 'en';
@@ -203,28 +359,34 @@ function applyTheme() {
   document.title = S.title || S.company || 'CSD Filling Station';
   const fav = $('#favLink'); if (fav && S.favicon) fav.href = S.favicon;
 }
-const setLang = l => { lang = l; localStorage.setItem('csd_lang', l); applyTheme(); render(); };
+const setLang = l => { lang = l; localStorage.setItem('csd_lang', l); applyTheme(); render(); if (window.refreshCalcLang) window.refreshCalcLang(); if (window.bnRefresh) window.bnRefresh(); };
 const setTheme = m => { theme = m; localStorage.setItem('csd_theme', m); applyTheme(); render(); };
 const logoHtml = (cls = '') => S.logo ? `<img class="logo ${cls}" src="${esc(S.logo)}" alt="logo">` : `<div class="logo-fb ${cls}">${esc((S.company || 'CSD').split(/\s+/).map(w => w[0]).join('').slice(0, 3).toUpperCase())}</div>`;
+const userAvHtml = (cls = 'av', extraStyle = '') => ME && ME.photo
+  ? `<img class="${cls}" src="${esc(ME.photo)}" alt="${esc(ME.name || 'User')}" style="${extraStyle}">`
+  : `<div class="${cls}" style="${extraStyle}">${esc((ME && ME.name ? ME.name : '?')[0].toUpperCase())}</div>`;
 const THEME_ICONS = {
   light: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>`,
   dark: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>`,
   white: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M12 3v18"/></svg>`
 };
-const switchers = () => `
-  ${ME && ME.role === 'admin' ? `<select id="viewAsSel" class="btn sm" style="font-weight:600;font-size:12px;padding:4px 8px;max-width:135px;background:var(--hov)" title="${t('view_as')}">
+const switchers = (compact = false) => `
+  ${ME && ME.role === 'admin' ? `<select id="viewAsSel" class="btn sm" style="font-weight:600;font-size:12px;padding:4px 8px;max-width:145px;background:var(--hov)" title="${t('view_as')}">
     <option value="admin" ${VIEW_AS_ROLE === 'admin' ? 'selected' : ''}>${t('view_admin')}</option>
     <option value="moderator" ${VIEW_AS_ROLE === 'moderator' ? 'selected' : ''}>${t('view_moderator')}</option>
     <option value="view" ${VIEW_AS_ROLE === 'view' ? 'selected' : ''}>${t('view_viewer')}</option>
   </select>` : ''}
-  <div class="seg">${['en', 'bn'].map(l => `<button class="${lang === l ? 'on' : ''}" data-lang="${l}">${l === 'en' ? 'EN' : 'বাং'}</button>`).join('')}</div>
-  <div class="seg">${['light', 'dark', 'white'].map(m => `<button class="${(theme || S.theme || 'light') === m ? 'on' : ''}" data-theme="${m}" title="${esc(t(m))}" aria-label="${esc(t(m))}" style="display:inline-flex;align-items:center;justify-content:center;padding:5px 8px">${THEME_ICONS[m]}</button>`).join('')}</div>`;
+  <div class="seg${compact ? ' seg-sm' : ''}">${['en', 'bn'].map(l => `<button class="${lang === l ? 'on' : ''}" data-lang="${l}">${l === 'en' ? 'EN' : 'বাং'}</button>`).join('')}</div>
+  <div class="seg${compact ? ' seg-sm' : ''}">${['light', 'dark', 'white'].map(m => `<button class="${(theme || S.theme || 'light') === m ? 'on' : ''}" data-theme="${m}" title="${esc(t(m))}" aria-label="${esc(t(m))}" style="display:inline-flex;align-items:center;justify-content:center;padding:${compact ? '4px 7px' : '5px 9px'}">${THEME_ICONS[m]}</button>`).join('')}</div>`;
 
 function bindSwitchers(root) {
   $$('[data-lang]', root).forEach(b => b.onclick = () => setLang(b.dataset.lang));
   $$('[data-theme]', root).forEach(b => b.onclick = () => setTheme(b.dataset.theme));
   const va = $('#viewAsSel', root);
-  if (va) va.onchange = e => { VIEW_AS_ROLE = e.target.value; localStorage.setItem('csd_view_as', VIEW_AS_ROLE); render(); };
+  if (va) {
+    va.onclick = e => e.stopPropagation();
+    va.onchange = e => { VIEW_AS_ROLE = e.target.value; localStorage.setItem('csd_view_as', VIEW_AS_ROLE); render(); };
+  }
 }
 function modal(html, big) { const m = $('#modal'); m.hidden = false; m.innerHTML = `<div class="modal ${big ? 'big' : ''}">${html}</div>`; m.onmousedown = e => { if (e.target === m) closeModal(); }; return m; }
 const closeModal = () => { const m = $('#modal'); m.hidden = true; m.innerHTML = ''; };
@@ -254,6 +416,16 @@ function imgField(label, obj, key, opt = {}) {
   return `<div><label>${esc(label)}</label><div class="imgbox" id="${id}b"></div><div class="row mt" style="gap:6px"><input type="file" id="${id}" accept="image/*" class="fit" style="flex:1"><button type="button" class="btn sm fit" id="${id}r">${t('remove_img')}</button></div></div>`;
 }
 
+/* Broken / missing avatar image -> fall back to initials instead of alt text */
+document.addEventListener('error', e => {
+  const im = e.target;
+  if (!im || im.tagName !== 'IMG' || !im.matches('.av,.staff-pub-av,.ph,.up-av-lg')) return;
+  const d = document.createElement('div');
+  d.className = im.className; d.style.cssText = im.style.cssText;
+  d.textContent = (im.getAttribute('alt') || '?').trim().split(/\s+/).map(w => w[0]).join('').slice(0, 2).toUpperCase();
+  im.replaceWith(d);
+}, true);
+
 /* ===== boot / auth ===== */
 async function boot() {
   try { S = await api('public'); } catch (e) { }
@@ -266,21 +438,32 @@ function logout() { clearToken(); ME = null; MD = null; location.hash = '#/home'
 /* ===== PUBLIC HOME PAGE ===== */
 function renderHome() {
   const svcs = (S.homeServices || []).filter(x => x.active !== false);
+  const pubStaff = S.staff || [];
+  const showStaffSec = S.showStaffOnHome !== false;
+  const staffSecTitle = (lang === 'bn' && S.homeStaffTitleBn) ? S.homeStaffTitleBn : (S.homeStaffTitle || t('our_management'));
   const heroTitle = lang === 'bn' && S.heroTitleBn ? S.heroTitleBn : (S.heroTitle || S.company || 'CSD Filling Station');
   const heroSub = lang === 'bn' && S.heroSubtitleBn ? S.heroSubtitleBn : (S.heroSubtitle || S.parentSub || '');
   const aboutTxt = lang === 'bn' && S.aboutTextBn ? S.aboutTextBn : (S.aboutText || '');
   const heroBg = S.heroBg || S.loginBg || '';
+  const admHome = isAdmin();
+  const reloadHome = async () => {
+    try { S = { ...S, ...(await api('public')) }; } catch { }
+    try { if (getToken()) ME = await api('me'); } catch { }
+    renderHome();
+  };
+
   $('#root').innerHTML = `<div class="pub-wrap">
     <header class="pub-nav">
       <a href="#/home" class="pub-brand">${logoHtml()}<div><b>${esc(S.company || 'CSD Filling Station')}</b><small>${esc(S.parentOrg || 'CSD Bangladesh')}</small></div></a>
       <nav class="pub-links">
         <a href="#/home">${t('home')}</a>
         <a href="#sec-services" data-scroll="sec-services">${t('services')}</a>
+        ${showStaffSec ? `<a href="#sec-staff" data-scroll="sec-staff">${t('home_nav_mg')}</a>` : ''}
         <a href="#sec-contact" data-scroll="sec-contact">${t('contact')}</a>
       </nav>
       <div class="pub-actions">
-        ${switchers()}
-        ${ME ? `<a href="#/dashboard" class="btn sm pri">${t('go_dash')}</a><button class="btn sm" id="pubLo">${t('logout')}</button>` : `<a href="#/login" class="btn sm pri">${t('login')}</a>`}
+        ${ME ? `<a href="#/dashboard" class="btn sm pri">${t('go_dash')}</a>` : `<a href="#/login" class="btn sm pri">${t('login')}</a>`}
+        ${userMenuHtml(currentRole())}
       </div>
     </header>
 
@@ -300,12 +483,12 @@ function renderHome() {
         <div class="pub-rates">
           ${S.showRatesOnHome && S.rates ? `<h3>${svgIcon('purchase')}${t('live_rates')}</h3>
           <div class="rate-row">
-            <div class="rate-box"><small>Octane / অকটেন</small><b>৳ ${fm(n(S.rates.octSell))}</b><small>${t('per_ltr')}</small></div>
-            <div class="rate-box"><small>Diesel / ডিজেল</small><b>৳ ${fm(n(S.rates.dslSell))}</b><small>${t('per_ltr')}</small></div>
+            <div class="rate-box"><small>${lang === 'bn' ? 'অকটেন' : 'Octane'}</small><b>৳ ${fm(n(S.rates.octSell))}</b><small>${t('per_ltr')}</small></div>
+            <div class="rate-box"><small>${lang === 'bn' ? 'ডিজেল' : 'Diesel'}</small><b>৳ ${fm(n(S.rates.dslSell))}</b><small>${t('per_ltr')}</small></div>
           </div>` : ''}
           <div style="margin-top:14px;font-size:13px;line-height:1.7">
-            <div>${svgIcon('clock')}<b>${t('open_hours')}:</b> ${esc(S.openHours || '24/7')}</div>
-            ${S.managerPhone ? `<div>${svgIcon('phone')}<b>${t('manager_mobile')}:</b> ${esc(S.managerPhone)}</div>` : ''}
+            <div>${svgIcon('clock')}<b>${t('open_hours')}:</b> ${esc(fi(S.openHours || '24/7'))}</div>
+            ${S.managerPhone ? `<div>${svgIcon('phone')}<b>${t('manager_mobile')}:</b> ${esc(fi(S.managerPhone))}</div>` : ''}
             <div>${svgIcon('contact')}${esc(S.address || '')}</div>
           </div>
         </div>
@@ -325,15 +508,46 @@ function renderHome() {
       </div>
     </section>
 
+    ${showStaffSec ? `<section class="pub-sec" id="sec-staff" style="padding-top:16px">
+      <div class="pub-sec-h"><h2>${esc(staffSecTitle)}</h2><p>${esc(S.company || 'CSD Filling Station')}</p></div>
+      ${admHome ? `<div class="home-mg-bar">
+        <button type="button" class="btn pri sm" id="homeAddStaff">＋ ${t('staff_add')}</button>
+        <span class="muted" style="font-size:12px">${lang === 'bn' ? 'হোম পেজ থেকেই ম্যানেজমেন্ট তথ্য যোগ, এডিট ও সিরিয়াল পরিবর্তন করতে পারবেন' : 'Add, edit, delete or reorder management directly from Home'}</span>
+      </div>` : ''}
+      ${pubStaff.length ? `<div class="staff-pub-grid">
+        ${pubStaff.map((x, idx) => {
+          const nm = (lang === 'bn' && x.nameBn) || x.name, ds = (lang === 'bn' && x.designationBn) || x.designation;
+          const extras = Array.isArray(x.extra) ? x.extra.filter(e => e.k || e.v) : [];
+          return `<article class="staff-pub-card">
+          <div class="staff-pub-band"></div>
+          ${x.photo ? `<img class="staff-pub-av" src="${esc(x.photo)}" alt="${esc(nm)}" loading="lazy">` : `<div class="staff-pub-av">${initials(nm)}</div>`}
+          <h3 class="staff-pub-name">${esc(nm)}</h3>
+          ${ds ? `<span class="staff-pub-role">${esc(ds)}</span>` : ''}
+          <ul class="staff-pub-meta">
+            ${x.phone ? `<li>${svgIcon('phone')}<a href="tel:${esc(String(x.phone).replace(/[^\d+]/g, ''))}">${esc(fi(x.phone))}</a></li>` : ''}
+            ${x.email ? `<li>${svgIcon('mail')}<a href="mailto:${esc(x.email)}" data-nobn>${esc(x.email)}</a></li>` : ''}
+            ${x.address ? `<li>${svgIcon('contact')}<span>${esc(x.address)}</span></li>` : ''}
+          </ul>
+          ${extras.length ? `<dl class="staff-pub-extra">${extras.map(e => `<div><dt>${esc(e.k)}</dt><dd>${esc(fi(e.v))}</dd></div>`).join('')}</dl>` : ''}
+          ${admHome ? `<div class="staff-pub-actions">
+            <button type="button" class="btn sm" title="${lang === 'bn' ? 'উপরে' : 'Move up'}" data-hsu="${idx}" ${idx === 0 ? 'disabled' : ''}>▲</button>
+            <button type="button" class="btn sm" title="${lang === 'bn' ? 'নিচে' : 'Move down'}" data-hsdn="${idx}" ${idx === pubStaff.length - 1 ? 'disabled' : ''}>▼</button>
+            <button type="button" class="btn sm" data-hse="${esc(x.id)}">${t('edit')}</button>
+            <button type="button" class="btn sm danger" data-hsd="${esc(x.id)}">${t('del')}</button>
+          </div>` : ''}
+        </article>`; }).join('')}
+      </div>` : `<div class="card muted" style="text-align:center;padding:24px">${t('no_staff')}</div>`}
+    </section>` : ''}
+
     <section class="pub-sec" id="sec-contact" style="padding-top:10px">
       <div class="grid g2">
         <div class="card">
           <h3 style="margin-bottom:12px;color:var(--pri)">${svgIcon('contact')}${t('station_contact')}</h3>
           <p style="margin:6px 0"><b>${esc(S.company || 'CSD Filling Station')}</b></p>
           <p style="margin:6px 0" class="muted">${esc(S.address || '')}</p>
-          ${S.managerPhone ? `<p style="margin:8px 0">${svgIcon('phone')}<b>${t('manager_mobile')}:</b> ${esc(S.managerPhone)}</p>` : ''}
+          ${S.managerPhone ? `<p style="margin:8px 0">${svgIcon('phone')}<b>${t('manager_mobile')}:</b> ${esc(fi(S.managerPhone))}</p>` : ''}
           ${S.email ? `<p style="margin:8px 0">${svgIcon('mail')}<b>${t('email')}:</b> ${esc(S.email)}</p>` : ''}
-          ${S.openHours ? `<p style="margin:8px 0">${svgIcon('clock')}<b>${t('open_hours')}:</b> ${esc(S.openHours)}</p>` : ''}
+          ${S.openHours ? `<p style="margin:8px 0">${svgIcon('clock')}<b>${t('open_hours')}:</b> ${esc(fi(S.openHours))}</p>` : ''}
           ${S.mapUrl ? `<a target="_blank" rel="noopener" href="${esc(S.mapUrl)}" class="btn pri mt">${svgIcon('map')}${t('view_map')}</a>` : ''}
         </div>
         <div class="card">
@@ -342,7 +556,7 @@ function renderHome() {
             <div><h3 style="color:var(--pri)">${svgIcon('building')}${esc(S.parentOrg || 'CSD Bangladesh')}</h3><small class="muted">${esc(S.parentSub || '')}</small></div>
           </div>
           <p style="margin:8px 0"><b>${t('head_office')}:</b> ${esc(S.headOfficeAddress || '')}</p>
-          ${S.headOfficePhone ? `<p style="margin:8px 0">${svgIcon('phone')}${esc(S.headOfficePhone)}</p>` : ''}
+          ${S.headOfficePhone ? `<p style="margin:8px 0">${svgIcon('phone')}${esc(fi(S.headOfficePhone))}</p>` : ''}
           ${S.headOfficeEmail ? `<p style="margin:8px 0">${svgIcon('mail')}${esc(S.headOfficeEmail)}</p>` : ''}
         </div>
       </div>
@@ -360,13 +574,14 @@ function renderHome() {
         <div>
           <h4>${t('head_office')}</h4>
           <p style="font-size:13px;margin:4px 0">${svgIcon('home')}${esc(S.headOfficeAddress || '')}</p>
-          ${S.headOfficePhone ? `<p style="font-size:13px;margin:4px 0">${svgIcon('phone')}${esc(S.headOfficePhone)}</p>` : ''}
+          ${S.headOfficePhone ? `<p style="font-size:13px;margin:4px 0">${svgIcon('phone')}${esc(fi(S.headOfficePhone))}</p>` : ''}
           ${S.headOfficeEmail ? `<p style="font-size:13px;margin:4px 0">${svgIcon('mail')}${esc(S.headOfficeEmail)}</p>` : ''}
         </div>
         <div>
-          <h4>Links</h4>
+          <h4>${t('links_label')}</h4>
           <a href="#/home">${t('home')}</a>
           <a href="#sec-services" data-scroll="sec-services">${t('services')}</a>
+          ${showStaffSec ? `<a href="#sec-staff" data-scroll="sec-staff">${t('home_nav_mg')}</a>` : ''}
           <a href="#sec-contact" data-scroll="sec-contact">${t('contact')}</a>
           ${S.facebookUrl ? `<a target="_blank" rel="noopener" href="${esc(S.facebookUrl)}">Facebook</a>` : ''}
           ${S.instagramUrl ? `<a target="_blank" rel="noopener" href="${esc(S.instagramUrl)}">Instagram</a>` : ''}
@@ -374,12 +589,34 @@ function renderHome() {
           <a href="#/login">${ME ? t('go_dash') : t('login')}</a>
         </div>
       </div>
-      <div class="pub-foot-btm">Copyright © ${new Date().getFullYear()} ${esc(S.company || 'CSD Filling Station')}. All Rights Reserved. ${S.developer ? `| Developed By ${esc(S.developer)}` : ''}</div>
+      <div class="pub-foot-btm">${t('copyright_pre')} ${fi(new Date().getFullYear())} ${esc(S.company || 'CSD Filling Station')}. ${t('rights_res')} ${S.developer ? `| ${t('dev_by')} ${esc(S.developer)}` : ''}</div>
     </footer>
   </div>`;
-  bindSwitchers($('#root'));
+  bindSwitchers($('#root')); bindUserMenu();
   $$('[data-scroll]').forEach(a => a.onclick = e => { e.preventDefault(); const el = $('#' + a.dataset.scroll); if (el) el.scrollIntoView({ behavior: 'smooth' }); });
-  const plo = $('#pubLo'); if (plo) plo.onclick = logout;
+  if (admHome) {
+    const addB = $('#homeAddStaff');
+    if (addB) addB.onclick = async () => { STAFF = await api('staff').catch(() => []); staffForm({}, reloadHome, true); };
+    $$('[data-hse]', $('#root')).forEach(b => b.onclick = async () => {
+      STAFF = await api('staff').catch(() => []);
+      const item = STAFF.find(s => s.id === b.dataset.hse);
+      if (item) staffForm(item, reloadHome, true);
+    });
+    $$('[data-hsd]', $('#root')).forEach(b => b.onclick = async () => {
+      if (await uiConfirm(t('confirm_del'))) {
+        await api('staff/' + b.dataset.hsd, { method: 'DELETE' });
+        await reloadHome();
+      }
+    });
+    $$('[data-hsu]', $('#root')).forEach(b => b.onclick = async () => {
+      STAFF = await api('staff').catch(() => pubStaff);
+      await moveStaff(+b.dataset.hsu, -1, reloadHome);
+    });
+    $$('[data-hsdn]', $('#root')).forEach(b => b.onclick = async () => {
+      STAFF = await api('staff').catch(() => pubStaff);
+      await moveStaff(+b.dataset.hsdn, 1, reloadHome);
+    });
+  }
 }
 
 function renderAuth() {
@@ -390,7 +627,7 @@ function renderAuth() {
     <div style="position:relative;display:flex">
       <div class="tl form-tl" style="position:absolute;top:16px;left:16px;right:16px;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap">
         <a href="#/home" class="btn sm">← ${t('back_home')}</a>
-        <div style="display:flex;gap:8px;flex-wrap:wrap">${switchers()}</div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">${guestMenuHtml()}</div>
       </div>
       <form class="form" id="af" autocomplete="on"><h2 style="font-size:26px;margin-bottom:6px">${t(mode)}</h2><p class="muted" style="margin:0 0 12px">${esc(S.title || '')}</p>
       ${S.hasUsers === false ? `<div class="card" style="padding:10px 12px;margin-bottom:12px;background:var(--soft);border-color:var(--pri);font-size:12.5px">${lang === 'bn' ? 'প্রথমবার সেটআপ: কোনো ইউজার নেই, তাই প্রথমে Admin অ্যাকাউন্ট তৈরি (Sign up) করুন।' : 'First-time setup: No users yet. Please Sign up to create the Admin account.'}</div>` : ''}
@@ -401,7 +638,7 @@ function renderAuth() {
       <a href="#" id="sw" style="text-align:center">${t(mode === 'login' ? 'signup' : 'login')}</a>
       <div id="authErr"></div></div></form>
     </div></div>`;
-    bindSwitchers($('#root')); $('#sw').onclick = e => { e.preventDefault(); mode = mode === 'login' ? 'signup' : 'login'; draw(); };
+    bindSwitchers($('#root')); bindUserMenu(); $('#sw').onclick = e => { e.preventDefault(); mode = mode === 'login' ? 'signup' : 'login'; draw(); };
     $('#af').onsubmit = async e => {
       e.preventDefault(); const b = Object.fromEntries(new FormData(e.target));
       const errBox = $('#authErr'); if (errBox) errBox.innerHTML = '';
@@ -414,6 +651,75 @@ function renderAuth() {
 }
 
 /* ===== shell & router ===== */
+function guestMenuHtml() {
+  return `<div class="user-wrap" id="userWrap">
+    <button type="button" class="user-btn guest" id="userBtn" title="${esc(t('language_label'))} / ${esc(t('theme_label'))}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg></button>
+    <div class="user-pop" id="userPop"><div class="up-ctrl">
+      <div class="up-row"><label>${t('language_label')}</label><div class="seg seg-sm">${['en', 'bn'].map(l => `<button class="${lang === l ? 'on' : ''}" data-lang="${l}">${l === 'en' ? 'EN' : 'বাং'}</button>`).join('')}</div></div>
+      <div class="up-row"><label>${t('theme_label')}</label><div class="seg seg-sm">${['light', 'dark', 'white'].map(m => `<button class="${(theme || S.theme || 'light') === m ? 'on' : ''}" data-theme="${m}" title="${esc(t(m))}" aria-label="${esc(t(m))}" style="display:inline-flex;align-items:center;justify-content:center;padding:4px 8px">${THEME_ICONS[m]}</button>`).join('')}</div></div>
+    </div></div>
+  </div>`;
+}
+function userMenuHtml(role) {
+  if (!ME) return guestMenuHtml();
+  return `<div class="user-wrap" id="userWrap">
+    <button type="button" class="user-btn" id="userBtn" title="${esc(ME.name)}">${userAvHtml('av')}<span>${esc(ME.name)}</span></button>
+    <div class="user-pop" id="userPop">
+      <div class="up-hd">${userAvHtml('up-av-lg')}<div><b>${esc(ME.name)}</b><small>${esc(ME.username || ME.email || '')} · ${esc(trRole(role))}</small></div></div>
+      <div class="up-ctrl">
+        ${ME && ME.role === 'admin' ? `<div class="up-row"><label>${t('view_as')}</label><select id="viewAsSel" class="btn sm" style="font-weight:600;font-size:12px;padding:4px 8px;max-width:145px;background:var(--hov)">
+          <option value="admin" ${VIEW_AS_ROLE === 'admin' ? 'selected' : ''}>${t('view_admin')}</option>
+          <option value="moderator" ${VIEW_AS_ROLE === 'moderator' ? 'selected' : ''}>${t('view_moderator')}</option>
+          <option value="view" ${VIEW_AS_ROLE === 'view' ? 'selected' : ''}>${t('view_viewer')}</option>
+        </select></div>` : ''}
+        <div class="up-row"><label>${t('language_label')}</label><div class="seg seg-sm">${['en', 'bn'].map(l => `<button class="${lang === l ? 'on' : ''}" data-lang="${l}">${l === 'en' ? 'EN' : 'বাং'}</button>`).join('')}</div></div>
+        <div class="up-row"><label>${t('theme_label')}</label><div class="seg seg-sm">${['light', 'dark', 'white'].map(m => `<button class="${(theme || S.theme || 'light') === m ? 'on' : ''}" data-theme="${m}" title="${esc(t(m))}" aria-label="${esc(t(m))}" style="display:inline-flex;align-items:center;justify-content:center;padding:4px 8px">${THEME_ICONS[m]}</button>`).join('')}</div></div>
+      </div>
+      <label class="up-item" style="cursor:pointer;margin:0"><input type="file" id="upPhotoInp" accept="image/*" style="display:none"><span>📷 ${t('change_photo')}</span></label>
+      <button type="button" class="up-item" id="openCalcBtn">🧮 ${t('calc_open')}</button>
+      <button type="button" class="up-item" id="chgPassBtn">🔑 ${t('change_password')}</button>
+      <button type="button" class="up-item bad" id="lo">⏻ ${t('logout')}</button>
+    </div>
+  </div>`;
+}
+function bindUserMenu() {
+  const btn = $('#userBtn'); if (!btn) return;
+  $('#userBtn').onclick = e => { e.stopPropagation(); $('#userPop').classList.toggle('open'); };
+  if (!window._userPopOut) { window._userPopOut = true; document.addEventListener('click', e => { const p = $('#userPop'); if (p && !e.target.closest('#userWrap')) p.classList.remove('open'); }); }
+  const upPhoto = $('#upPhotoInp');
+  if (upPhoto) upPhoto.onchange = async e => {
+    const f = e.target.files && e.target.files[0];
+    if (!f) return;
+    try {
+      const url = await fileToDataUrl(f, 360); // stored inside the user record, so it survives redeploys / ephemeral disks
+      ME = await api('profile/photo', { method: 'POST', body: { photo: url } });
+      toast(t('saved_ok'));
+      render();
+    } catch (er) { toast(er.message, 1); }
+  };
+  const openCalcBtn = $('#openCalcBtn');
+  if (openCalcBtn) openCalcBtn.onclick = () => {
+    $('#userPop').classList.remove('open');
+    if (window.openCalcWidget) window.openCalcWidget();
+  };
+  const chg = $('#chgPassBtn'); if (chg) chg.onclick = () => {
+    $('#userPop').classList.remove('open');
+    const m = modal(`<div class="mh"><h3>${t('change_password')}</h3><button class="btn sm" id="cpCl">✕</button></div>
+    <div class="mt"><label>${lang === 'bn' ? 'বর্তমান পাসওয়ার্ড' : 'Current Password'}</label><input type="password" id="cpOld"></div>
+    <div class="mt"><label>${lang === 'bn' ? 'নতুন পাসওয়ার্ড (কমপক্ষে ৬ অক্ষর)' : 'New Password (min 6 chars)'}</label><input type="password" id="cpNew"></div>
+    <div class="mt"><label>${lang === 'bn' ? 'নতুন পাসওয়ার্ড নিশ্চিত করুন' : 'Confirm New Password'}</label><input type="password" id="cpCfm"></div>
+    <div class="row mt"><div class="fit" style="margin-left:auto"><button class="btn" id="cpCn">${t('cancel')}</button> <button class="btn pri" id="cpSv">${t('save')}</button></div></div>`);
+    $('#cpCl', m).onclick = $('#cpCn', m).onclick = closeModal;
+    $('#cpSv', m).onclick = async () => {
+      const oldPassword = $('#cpOld', m).value, newPassword = $('#cpNew', m).value, cfm = $('#cpCfm', m).value;
+      if (!oldPassword || newPassword.length < 6) return toast(lang === 'bn' ? 'কমপক্ষে ৬ অক্ষরের নতুন পাসওয়ার্ড দিন' : 'New password must be at least 6 chars', 1);
+      if (newPassword !== cfm) return toast(lang === 'bn' ? 'নতুন পাসওয়ার্ড মেলেনি' : 'Passwords do not match', 1);
+      try { await api('change-password', { method: 'POST', body: { oldPassword, newPassword } }); toast(t('saved_ok')); closeModal(); } catch (er) { toast(er.message, 1); }
+    };
+  };
+  const lo = $('#lo'); if (lo) lo.onclick = logout;
+}
+
 const MENUS = [['dashboard', '▦', 'm_dash'], ['staff', '☺', 'm_staff'], ['purchase', '⛽', 'm_purchase'], ['audit', '✎', 'm_audit'], ['salary', '💰', 'm_salary'], ['letter', '✉', 'm_letter'], ['settings', '⚙', 'm_settings']];
 const menuList = () => {
   const role = currentRole();
@@ -462,6 +768,19 @@ function showForcePassword() {
     ME.mustChange = false; closeModal(); toast(t('saved_ok')); render();
   };
 }
+const canSeeCustomSheet = cs => {
+  if (!cs || cs.active === false) return false;
+  const role = currentRole();
+  const hid = S.menuHidden || [];
+  const rm = S.roleMenus || {};
+  const mKey = 'cs_' + cs.id;
+  if (hid.includes(mKey)) return false;
+  const reqRole = rm[mKey] || cs.minRole || 'view';
+  if (reqRole === 'admin' && role !== 'admin') return false;
+  if (reqRole === 'moderator' && role === 'view') return false;
+  return true;
+};
+
 function render() {
   const raw = hashPage();
   if (raw === 'home') return renderHome();
@@ -474,39 +793,57 @@ function render() {
   if (ME.mustChange) { if (!window._fpShown) { window._fpShown = true; showForcePassword(); } }
   else window._fpShown = false;
 
-  let p = raw, repTab = null;
-  const activeCustomSheets = (S.customSheets || []).filter(cs => cs.active !== false);
+  let p = raw, repTab = null, csModule = null;
+  const activeCustomSheets = (S.customSheets || []).filter(canSeeCustomSheet);
+  const polCustomSheets = activeCustomSheets.filter(cs => (cs.placement || 'pol') !== 'menu');
+  const menuCustomSheets = activeCustomSheets.filter(cs => cs.placement === 'menu' || cs.placement === 'both');
   if (raw.startsWith('reports/')) {
     const subTab = raw.split('/')[1];
-    if (Calc.ORDER.includes(subTab) || (subTab.startsWith('custom_') && activeCustomSheets.some(cs => 'custom_' + cs.id === subTab))) {
+    if (Calc.ORDER.includes(subTab) || (subTab.startsWith('custom_') && polCustomSheets.some(cs => 'custom_' + cs.id === subTab))) {
       p = 'reports'; repTab = subTab; RP.tab = repTab; polOpen = true;
     }
+  } else if (raw.startsWith('cs/')) {
+    const cid = raw.slice(3);
+    csModule = activeCustomSheets.find(cs => cs.id === cid) || null;
+    if (csModule) p = 'custom_mod';
   }
   const items = menuList();
-  if (p !== 'reports' && !items.some(m => m[0] === p)) { location.hash = '#/dashboard'; return; }
+  if (p !== 'reports' && p !== 'custom_mod' && !items.some(m => m[0] === p)) { location.hash = '#/dashboard'; return; }
   VIEW = p; const cur = items.find(m => m[0] === p) || null;
-  const activeCustom = repTab && repTab.startsWith('custom_') ? activeCustomSheets.find(cs => 'custom_' + cs.id === repTab) : null;
-  const repTitle = repTab ? (activeCustom ? (lang === 'bn' && activeCustom.nameBn ? activeCustom.nameBn : activeCustom.name) : Calc.getTitle(repTab, S, lang)) : '';
-  const ttl = p === 'reports' && repTab ? `${t('m_pol')} — ${repTitle}` : (cur ? menuLabel(cur[0]) : t('m_pol'));
+  const csName = cs => (lang === 'bn' && cs.nameBn) ? cs.nameBn : cs.name;
+  const activeCustom = repTab && repTab.startsWith('custom_') ? polCustomSheets.find(cs => 'custom_' + cs.id === repTab) : null;
+  const repTitle = repTab ? (activeCustom ? csName(activeCustom) : Calc.getTitle(repTab, S, lang)) : '';
+  const ttl = p === 'custom_mod' && csModule ? ((S.menuLabels || {})['cs_' + csModule.id] || csName(csModule))
+    : (p === 'reports' && repTab ? `${t('m_pol')} — ${repTitle}` : (cur ? menuLabel(cur[0]) : t('m_pol')));
 
   const role = currentRole();
-  const customSubLinks = activeCustomSheets.map((cs, cIdx) => `<a href="#/reports/custom_${esc(cs.id)}" class="${p === 'reports' && RP.tab === 'custom_' + cs.id && repTab ? 'on' : ''}">${Calc.ORDER.length + cIdx + 1}. ${esc(lang === 'bn' && cs.nameBn ? cs.nameBn : cs.name)}</a>`).join('');
+  const customSubLinks = polCustomSheets.map((cs, cIdx) => `<a href="#/reports/custom_${esc(cs.id)}" class="${p === 'reports' && RP.tab === 'custom_' + cs.id && repTab ? 'on' : ''}">${Calc.ORDER.length + cIdx + 1}. ${esc(csName(cs))}</a>`).join('');
   const polDrop = `<button type="button" class="nav-drop ${polOpen || p === 'reports' ? 'open' : ''}" id="polToggle"><i>${svgIcon('reports')}</i><span>${t('m_pol')}</span><span class="arr">▾</span></button>
     <div class="nav-sub ${polOpen || p === 'reports' ? 'open' : ''}" id="polSub">${Calc.ORDER.map((k, idx) => `<a href="#/reports/${k}" class="${p === 'reports' && RP.tab === k && repTab ? 'on' : ''}">${idx + 1}. ${esc(Calc.getTitle(k, S, lang))}</a>`).join('')}${customSubLinks}</div>`;
 
+  const csMenuLinks = menuCustomSheets.map(cs => {
+    const lbl = (S.menuLabels || {})['cs_' + cs.id] || csName(cs);
+    const ic = ICON_PATHS[cs.icon] ? cs.icon : 'sheet';
+    const on = (p === 'custom_mod' && csModule && csModule.id === cs.id) ? 'on' : '';
+    return `<a href="#/cs/${esc(cs.id)}" class="${on}"><i>${svgIcon(ic)}</i><span>${esc(lbl)}</span></a>`;
+  }).join('');
+
+  let csLinksInjected = false;
   let navHtml = items.map(m => {
     const link = `<a href="#/${m[0]}" class="${m[0] === p && !repTab ? 'on' : ''}"><i>${svgIcon(m[0])}</i>${esc(menuLabel(m[0]))}</a>`;
+    if (m[0] === 'settings') { csLinksInjected = true; return csMenuLinks + link; }
     if (m[0] === 'dashboard' && role === 'view') return link + polDrop;
     if (m[0] === 'staff') return link + polDrop;
     return link;
   }).join('');
 
+  if (!csLinksInjected && csMenuLinks) navHtml += csMenuLinks;
   if (role === 'view' && !navHtml.includes('polToggle')) {
     navHtml += polDrop;
   }
 
   const bannerHtml = (ME && ME.role === 'admin' && VIEW_AS_ROLE !== 'admin') ? `<div class="view-as-banner">
-    <span>${em('👁️ ')}${lang === 'bn' ? `বর্তমানে <b>${VIEW_AS_ROLE.toUpperCase()}</b> ভিউ মোডে দেখছেন (Admin Preview)।` : `Viewing app as <b>${VIEW_AS_ROLE.toUpperCase()}</b> (Admin Preview).`}</span>
+    <span>${em('👁️ ')}${lang === 'bn' ? `বর্তমানে <b>${esc(trRole(VIEW_AS_ROLE))}</b> ভিউ মোডে দেখছেন (অ্যাডমিন প্রিভিউ)।` : `Viewing app as <b>${esc(trRole(VIEW_AS_ROLE))}</b> (Admin Preview).`}</span>
     <button type="button" id="resetViewAsBtn">${t('switch_admin') || 'Switch to Admin'}</button>
   </div>` : '';
 
@@ -516,39 +853,15 @@ function render() {
     ${navHtml}
   </nav>
   <div class="foot">${esc(S.developer || '')}<br>${esc(S.domain || '')}</div></aside><div class="side-bg" id="sideBg"></div>
-  <div class="main"><header class="top"><button class="btn burger" id="bg">☰</button><h2>${esc(ttl)}</h2>${switchers()}
-  <div class="user-wrap" id="userWrap">
-    <button type="button" class="user-btn" id="userBtn" title="${esc(ME.name)}"><div class="av">${esc((ME.name || '?')[0].toUpperCase())}</div><span>${esc(ME.name)}</span></button>
-    <div class="user-pop" id="userPop">
-      <div class="up-hd"><b>${esc(ME.name)}</b><small>${esc(ME.username || ME.email || '')} (${esc(role)})</small></div>
-      <button type="button" id="chgPassBtn">${lang === 'bn' ? 'পাসওয়ার্ড পরিবর্তন' : 'Change Password'}</button>
-      <button type="button" class="bad" id="lo">${t('logout')}</button>
-    </div>
-  </div></header>
+  <div class="main"><header class="top"><button class="btn burger" id="bg">☰</button><h2>${esc(ttl)}</h2>
+  ${userMenuHtml(role)}</header>
   <main class="view" id="view">${bannerHtml}<div id="viewIn"></div></main></div></div>`;
 
   bindSwitchers($('#root'));
   const resetBtn = $('#resetViewAsBtn');
   if (resetBtn) resetBtn.onclick = () => { VIEW_AS_ROLE = 'admin'; localStorage.setItem('csd_view_as', 'admin'); render(); };
 
-  $('#userBtn').onclick = e => { e.stopPropagation(); $('#userPop').classList.toggle('open'); };
-  if (!window._userPopOut) { window._userPopOut = true; document.addEventListener('click', e => { const p = $('#userPop'); if (p && !e.target.closest('#userWrap')) p.classList.remove('open'); }); }
-  $('#chgPassBtn').onclick = () => {
-    $('#userPop').classList.remove('open');
-    const m = modal(`<div class="mh"><h3>${lang === 'bn' ? 'পাসওয়ার্ড পরিবর্তন' : 'Change Password'}</h3><button class="btn sm" id="cpCl">✕</button></div>
-    <div class="mt"><label>${lang === 'bn' ? 'বর্তমান পাসওয়ার্ড' : 'Current Password'}</label><input type="password" id="cpOld"></div>
-    <div class="mt"><label>${lang === 'bn' ? 'নতুন পাসওয়ার্ড (কমপক্ষে ৬ অক্ষর)' : 'New Password (min 6 chars)'}</label><input type="password" id="cpNew"></div>
-    <div class="mt"><label>${lang === 'bn' ? 'নতুন পাসওয়ার্ড নিশ্চিত করুন' : 'Confirm New Password'}</label><input type="password" id="cpCfm"></div>
-    <div class="row mt"><div class="fit" style="margin-left:auto"><button class="btn" id="cpCn">${t('cancel')}</button> <button class="btn pri" id="cpSv">${t('save')}</button></div></div>`);
-    $('#cpCl', m).onclick = $('#cpCn', m).onclick = closeModal;
-    $('#cpSv', m).onclick = async () => {
-      const oldPassword = $('#cpOld', m).value, newPassword = $('#cpNew', m).value, cfm = $('#cpCfm', m).value;
-      if (!oldPassword || newPassword.length < 6) return toast(lang === 'bn' ? 'কমপক্ষে ৬ অক্ষরের নতুন পাসওয়ার্ড দিন' : 'New password must be at least 6 chars', 1);
-      if (newPassword !== cfm) return toast(lang === 'bn' ? 'নতুন পাসওয়ার্ড মেলেনি' : 'Passwords do not match', 1);
-      try { await api('change-password', { method: 'POST', body: { oldPassword, newPassword } }); toast(t('saved_ok')); closeModal(); } catch (er) { toast(er.message, 1); }
-    };
-  };
-  $('#lo').onclick = logout;
+  bindUserMenu();
   const isMobile = () => window.innerWidth <= 900;
   const openSide = () => {
     const s = $('#side');
@@ -572,70 +885,278 @@ function render() {
   const pt = $('#polToggle'); if (pt) pt.onclick = () => { polOpen = !polOpen; pt.classList.toggle('open', polOpen); $('#polSub').classList.toggle('open', polOpen); };
   $$('.nav a').forEach(a => a.onclick = () => { if (isMobile()) closeSide(); });
   const targetElem = $('#viewIn') || $('#view');
+  if (p === 'custom_mod' && csModule) {
+    pgCustomModule(targetElem, csModule).catch(e => { targetElem.innerHTML = `<div class="card bad">${esc(e.message)}</div>`; });
+    return;
+  }
   const pg = { dashboard: pgDash, purchase: pgPurchase, audit: pgAudit, salary: pgSalary, reports: pgReports, staff: pgStaff, letter: pgLetter, settings: pgSettings }[p];
   pg(targetElem).catch(e => { targetElem.innerHTML = `<div class="card bad">${esc(e.message)}</div>`; });
 }
 window.addEventListener('hashchange', async () => { await flushSave(); closeModal(); render(); });
 
+/* ===== MOVABLE & RESIZABLE ON-SCREEN CALCULATOR ===== */
+(function initFloatingCalculator() {
+  const LS_KEY = 'csd_calc_v1';
+  let st = { open: false, fs: false, x: -1, y: 74, w: 300, h: 420, expr: '', disp: '0', hist: '', resetNext: false };
+  try { Object.assign(st, JSON.parse(localStorage.getItem(LS_KEY) || '{}')); } catch { }
+  const saveSt = () => { try { localStorage.setItem(LS_KEY, JSON.stringify(st)); } catch { } };
+  const clampBox = () => {
+    const vw = window.innerWidth || 1000, vh = window.innerHeight || 700;
+    st.w = Math.min(Math.max(245, st.w || 300), Math.min(640, vw - 16));
+    st.h = Math.min(Math.max(330, st.h || 420), Math.min(720, vh - 16));
+    if (st.x < 0 || st.x > vw - 80) st.x = Math.max(8, vw - st.w - 20);
+    st.x = Math.min(Math.max(4, st.x), Math.max(4, vw - st.w - 4));
+    st.y = Math.min(Math.max(4, st.y), Math.max(4, vh - 60));
+  };
+  const safeEval = exprStr => {
+    const clean = String(exprStr || '')
+      .replace(/×/g, '*').replace(/÷/g, '/').replace(/−/g, '-')
+      .replace(/([0-9.)]+)\s*%/g, '($1/100)');
+    if (!clean.trim() || !/^[0-9+\-*/().\s]+$/.test(clean)) return NaN;
+    const res = Function(`"use strict"; return (${clean});`)();
+    return Number.isFinite(res) ? Math.round(res * 1e10) / 1e10 : NaN;
+  };
+  const dispFmt = v => toBnNum(String(v).replace(/\*/g, '×').replace(/\//g, '÷'));
+
+  function drawCalc() {
+    const dock = $('#calcDock');
+    if (!dock) return;
+    if (!st.open) { dock.innerHTML = ''; return; }
+    clampBox();
+    const btns = [
+      ['AC', 'fn', 'ac'], ['⌫', 'fn', 'bk'], ['%', 'fn', '%'], ['÷', 'op', '/'],
+      ['7', '', '7'], ['8', '', '8'], ['9', '', '9'], ['×', 'op', '*'],
+      ['4', '', '4'], ['5', '', '5'], ['6', '', '6'], ['−', 'op', '-'],
+      ['1', '', '1'], ['2', '', '2'], ['3', '', '3'], ['+', 'op', '+'],
+      ['±', 'fn', 'neg'], ['0', '', '0'], ['.', '', '.'], ['=', 'eq', '=']
+    ];
+    const boxStyle = st.fs ? 'left:0;top:0;width:100vw;height:100vh;max-width:100vw;max-height:100vh;border-radius:0' : `left:${st.x}px;top:${st.y}px;width:${st.w}px;height:${st.h}px`;
+    dock.innerHTML = `<div class="calc-float${st.fs ? ' fs' : ''}" id="calcBox" style="${boxStyle}">
+      <div class="calc-head" id="calcDrag">
+        <b>🧮 ${esc(t('calculator'))}</b>
+        <div class="calc-hbtns">
+          <button type="button" class="calc-hbtn" data-csz="s" title="Small">S</button>
+          <button type="button" class="calc-hbtn" data-csz="m" title="Medium">M</button>
+          <button type="button" class="calc-hbtn" data-csz="l" title="Large">L</button>
+          <button type="button" class="calc-hbtn" id="calcFsBtn" title="${esc(st.fs ? (lang === 'bn' ? 'ছোট করুন' : 'Exit full screen') : (lang === 'bn' ? 'ফুল স্ক্রিন' : 'Full screen'))}">${st.fs ? '🗗' : '⛶'}</button>
+          <button type="button" class="calc-hbtn" id="calcCloseBtn" title="${esc(t('close'))}">✕</button>
+        </div>
+      </div>
+      <div class="calc-screen" title="${lang === 'bn' ? 'ফলাফল কপি করতে ক্লিক করুন' : 'Click value to copy'}">
+        <div class="calc-hist">${esc(dispFmt(st.hist || ''))}</div>
+        <div class="calc-expr">${esc(dispFmt(st.expr || ''))}</div>
+        <div class="calc-val" id="calcValTxt">${esc(dispFmt(st.disp || '0'))}</div>
+      </div>
+      <div class="calc-grid">
+        ${btns.map(([lb, cls, act]) => `<button type="button" class="calc-btn ${cls}" data-cact="${act}">${esc(toBnNum(lb))}</button>`).join('')}
+      </div>
+      <div class="calc-resize" id="calcResize" title="${lang === 'bn' ? 'টেনে সাইজ বড়-ছোট করুন' : 'Drag corner to resize'}"></div>
+    </div>`;
+
+    const box = $('#calcBox', dock);
+    const updateScreen = () => {
+      const histEl = $('.calc-hist', box), exprEl = $('.calc-expr', box), valEl = $('#calcValTxt', box);
+      if (histEl) histEl.textContent = dispFmt(st.hist || '');
+      if (exprEl) exprEl.textContent = dispFmt(st.expr || '');
+      if (valEl) valEl.textContent = dispFmt(st.disp || '0');
+      saveSt();
+    };
+    const press = act => {
+      if (act === 'ac') { st.expr = ''; st.disp = '0'; st.hist = ''; st.resetNext = false; return updateScreen(); }
+      if (act === 'bk') {
+        if (st.resetNext) { st.expr = ''; st.disp = '0'; st.resetNext = false; }
+        else if (st.expr) { st.expr = st.expr.slice(0, -1); st.disp = st.expr || '0'; }
+        return updateScreen();
+      }
+      if (act === 'neg') {
+        const cur = safeEval(st.expr || st.disp);
+        if (Number.isFinite(cur) && cur !== 0) {
+          const nv = String(-cur);
+          st.expr = nv; st.disp = nv; st.resetNext = false;
+        }
+        return updateScreen();
+      }
+      if (act === '=') {
+        const target = st.expr || st.disp;
+        const r = safeEval(target);
+        if (!Number.isFinite(r)) { st.disp = lang === 'bn' ? 'ত্রুটি' : 'Error'; st.resetNext = true; }
+        else { st.hist = target + ' ='; st.disp = String(r); st.expr = String(r); st.resetNext = true; }
+        return updateScreen();
+      }
+      const isOp = ['+', '-', '*', '/', '%'].includes(act);
+      if (st.resetNext) {
+        st.expr = isOp ? (st.disp === 'Error' || st.disp === 'ত্রুটি' ? '0' : st.disp) : '';
+        st.resetNext = false;
+      }
+      if (isOp) {
+        if (!st.expr) st.expr = '0';
+        if (/[+\-*/%]$/.test(st.expr) && act !== '%') st.expr = st.expr.slice(0, -1) + act;
+        else st.expr += act;
+      } else {
+        if (act === '.' && /[0-9]*\.[0-9]*$/.test(st.expr)) return;
+        st.expr = (st.expr === '0' && act !== '.') ? act : (st.expr + act);
+      }
+      const preview = safeEval(st.expr);
+      st.disp = Number.isFinite(preview) ? String(preview) : st.expr;
+      updateScreen();
+    };
+
+    $$('[data-cact]', box).forEach(b => b.onclick = () => press(b.dataset.cact));
+    $('#calcFsBtn', box).onclick = () => { st.fs = !st.fs; saveSt(); drawCalc(); };
+    $('#calcCloseBtn', box).onclick = () => { st.open = false; saveSt(); drawCalc(); };
+    $('#calcValTxt', box).onclick = () => {
+      if (navigator.clipboard && st.disp) navigator.clipboard.writeText(String(st.disp)).then(() => toast(lang === 'bn' ? 'কপি হয়েছে: ' + dispFmt(st.disp) : 'Copied: ' + st.disp)).catch(() => { });
+    };
+    $$('[data-csz]', box).forEach(b => b.onclick = e => {
+      e.stopPropagation();
+      const map = { s: [260, 355], m: [320, 440], l: [420, 540] }[b.dataset.csz];
+      if (map) { st.fs = false; st.w = map[0]; st.h = map[1]; clampBox(); saveSt(); drawCalc(); }
+    });
+
+    const dragHd = $('#calcDrag', box);
+    dragHd.addEventListener('dblclick', e => { if (!e.target.closest('button')) { st.fs = !st.fs; saveSt(); drawCalc(); } });
+    dragHd.addEventListener('pointerdown', e => {
+      if (e.target.closest('button') || st.fs) return;
+      e.preventDefault();
+      const sx = e.clientX, sy = e.clientY, ox = st.x, oy = st.y;
+      const move = ev => {
+        st.x = ox + (ev.clientX - sx);
+        st.y = oy + (ev.clientY - sy);
+        clampBox();
+        box.style.left = st.x + 'px';
+        box.style.top = st.y + 'px';
+      };
+      const up = () => {
+        window.removeEventListener('pointermove', move);
+        window.removeEventListener('pointerup', up);
+        saveSt();
+      };
+      window.addEventListener('pointermove', move);
+      window.addEventListener('pointerup', up);
+    });
+
+    const resGrip = $('#calcResize', box);
+    resGrip.addEventListener('pointerdown', e => {
+      e.preventDefault(); e.stopPropagation();
+      if (st.fs) return;
+      const sx = e.clientX, sy = e.clientY, ow = st.w, oh = st.h;
+      const move = ev => {
+        st.w = ow + (ev.clientX - sx);
+        st.h = oh + (ev.clientY - sy);
+        clampBox();
+        box.style.width = st.w + 'px';
+        box.style.height = st.h + 'px';
+      };
+      const up = () => {
+        window.removeEventListener('pointermove', move);
+        window.removeEventListener('pointerup', up);
+        saveSt();
+      };
+      window.addEventListener('pointermove', move);
+      window.addEventListener('pointerup', up);
+    });
+
+    if (!window._calcKeyBound) {
+      window._calcKeyBound = true;
+      window.addEventListener('keydown', ev => {
+        if (!st.open) return;
+        const tag = ev.target && ev.target.tagName;
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (ev.target && ev.target.isContentEditable)) return;
+        const actMap = { Enter: '=', '=': '=', Backspace: 'bk', Escape: 'ac', '+': '+', '-': '-', '*': '*', '/': '/', '%': '%', '.': '.' };
+        const act = /^[0-9]$/.test(ev.key) ? ev.key : actMap[ev.key];
+        if (act && window._calcPressFn) { ev.preventDefault(); window._calcPressFn(act); }
+      });
+    }
+    window._calcPressFn = press;
+  }
+
+  window.openCalcWidget = () => { st.open = true; if (window.innerWidth <= 600) st.fs = true; saveSt(); drawCalc(); };
+  window.refreshCalcLang = () => { if (st.open) drawCalc(); };
+  if (st.open) setTimeout(drawCalc, 60);
+})();
+
 /* ===== shared month data (Purchase / Audit / Reports) ===== */
+/* Auto-save indicator: floating pill (never inside page layout, so buttons/inputs never shift) */
+function saveFloat(kind) {
+  let el = document.getElementById('saveFloat');
+  if (!el) { el = document.createElement('div'); el.id = 'saveFloat'; el.setAttribute('role', 'status'); el.setAttribute('aria-live', 'polite'); document.body.appendChild(el); }
+  clearTimeout(el._t);
+  if (!kind) { el.className = ''; return; }
+  el.textContent = kind === 'saving' ? t('saving') : '✓ ' + t('saved');
+  el.className = 'on ' + kind;
+  if (kind === 'saved') el._t = setTimeout(() => { el.className = ''; }, 1600);
+}
 let MD = null, MDym = '', YM = curYM(), saveT = null;
 async function loadMonth(ym) { await flushSave(); YM = ym; DS.ym = ym; MD = await api('month/' + ym); MDym = ym; MD.sales = MD.sales || {}; MD.purchases = MD.purchases || []; }
 function touch() {
-  if (!canEdit()) return; const s = $('#saveState'); if (s) s.textContent = t('saving'); clearTimeout(saveT);
+  if (!canEdit()) return;
+  saveFloat('saving');
+  clearTimeout(saveT);
   saveT = setTimeout(doSave, 700);
 }
-async function doSave() { saveT = null; try { await api('month/' + MDym, { method: 'PUT', body: MD }); const s = $('#saveState'); if (s) s.textContent = '✓ ' + t('saved'); } catch (e) { toast(e.message, 1); } }
+async function doSave() {
+  saveT = null;
+  try {
+    await api('month/' + MDym, { method: 'PUT', body: MD });
+    saveFloat('saved');
+  } catch (e) { saveFloat(''); toast(e.message, 1); }
+}
 async function flushSave() { if (saveT) { clearTimeout(saveT); await doSave(); } }
-const monthBar = (extra = '') => `<div class="row mt" style="margin:0 0 14px;align-items:flex-end"><div class="fit"><label>${t('month')}</label><input type="month" id="ym" value="${YM}" style="width:auto"></div>${extra}<div class="fit muted" id="saveState" style="margin-left:auto;min-width:140px;text-align:right;white-space:nowrap;font-size:12px;padding-bottom:6px">${canEdit() ? '' : t('view_only')}</div></div>`;
+const monthBar = (extra = '') => `<div class="row mt" style="margin:0 0 14px;align-items:flex-end"><div class="fit"><label>${t('month')}</label><div style="display:flex;align-items:center;gap:6px"><input type="month" id="ym" value="${YM}" style="width:auto">${monthBnHint(YM)}</div></div>${extra}<div class="fit save-slot" id="saveState">${canEdit() ? '' : t('view_only')}</div></div>`;
 const bindMonth = fn => $('#ym').onchange = async e => { if (!e.target.value) return; await loadMonth(e.target.value); fn(); };
 const dis = () => canEdit() ? '' : 'disabled';
 
 /* ===== DASHBOARD ===== */
-const KPI = [['purchase', 'c_purchase', 'TK', '#6366f1'], ['cash', 'c_cash', 'TK', '#16a34a'], ['credit', 'c_credit', 'TK', '#f59e0b'], ['gross', 'c_gross', 'TK', '#0ea5e9'], ['fuelLtr', 'c_fuel_ltr', 'ltr', '#8b5cf6'], ['fuelTk', 'c_fuel_tk', 'TK', '#ec4899'],
-['octLtr', 'c_oct_ltr', 'ltr', '#ef4444'], ['octTk', 'c_oct_tk', 'TK', '#f97316'], ['dslLtr', 'c_dsl_ltr', 'ltr', '#14b8a6'], ['dslTk', 'c_dsl_tk', 'TK', '#06b6d4'], ['parts', 'c_parts', 'TK', '#84cc16'], ['net', 'c_net', 'TK', '#22c55e'], ['revenue', 'c_rev', 'TK', '#3b82f6'], ['avg', 'c_avg', 'TK', '#a855f7']];
+const KPI = [['purchase', 'c_purchase', 'tk_unit', '#6366f1'], ['cash', 'c_cash', 'tk_unit', '#16a34a'], ['credit', 'c_credit', 'tk_unit', '#f59e0b'], ['gross', 'c_gross', 'tk_unit', '#0ea5e9'], ['fuelLtr', 'c_fuel_ltr', 'ltr_unit', '#8b5cf6'], ['fuelTk', 'c_fuel_tk', 'tk_unit', '#ec4899'],
+['octLtr', 'c_oct_ltr', 'ltr_unit', '#ef4444'], ['octTk', 'c_oct_tk', 'tk_unit', '#f97316'], ['dslLtr', 'c_dsl_ltr', 'ltr_unit', '#14b8a6'], ['dslTk', 'c_dsl_tk', 'tk_unit', '#06b6d4'], ['parts', 'c_parts', 'tk_unit', '#84cc16'], ['net', 'c_net', 'tk_unit', '#22c55e'], ['revenue', 'c_rev', 'tk_unit', '#3b82f6'], ['avg', 'c_avg', 'tk_unit', '#a855f7']];
 const DS = { mode: 'daily', ym: curYM(), year: new Date().getFullYear(), from: curYM() + '-01', to: todayStr(), key: 'revenue' };
 const periodM = (from, to) => api(`period?from=${from}&to=${to}`).then(r => r.M);
 async function dashData() {
   const key = DS.key;
   if (DS.mode === 'monthly') {
     const cs = await Promise.all(Array.from({ length: 12 }, async (_, i) => { const ym = DS.year + '-' + String(i + 1).padStart(2, '0'), f = ym + '-01', e = ym + '-' + lastDay(ym); return Calc.compute(await periodM(f, e), { from: f, to: e }); }));
-    return { t: Calc.addT(cs.map(c => c.t)), series: cs.map((c, i) => [new Date(2000, i, 1).toLocaleString(lang === 'bn' ? 'bn-BD' : 'en-US', { month: 'short' }), c.t[key]]) };
+    return { t: Calc.addT(cs.map(c => c.t)), series: cs.map((c, i) => [lang === 'bn' ? BN_MONTHS_SHORT[i] : new Date(2000, i, 1).toLocaleString('en-US', { month: 'short' }), c.t[key]]) };
   }
   const from = DS.mode === 'daily' ? DS.ym + '-01' : DS.from, to = DS.mode === 'daily' ? DS.ym + '-' + lastDay(DS.ym) : DS.to;
   if (!from || !to || from > to) throw new Error('Bad range');
   const M = DS.mode === 'daily' ? await api('month/' + DS.ym) : await periodM(from, to);
   const c = Calc.compute(M, DS.mode === 'daily' ? DS.ym : { from, to });
-  if (c.days.length <= 62) return { t: c.t, series: c.days.map(d => [d.date.slice(8), key === 'avg' ? d.revenue : d[key]]) };
+  if (c.days.length <= 62) return { t: c.t, series: c.days.map(d => [fi(d.date.slice(8)), key === 'avg' ? d.revenue : d[key]]) };
   const g = {}; c.days.forEach(d => { const m = d.date.slice(0, 7); (g[m] = g[m] || { v: 0, r: 0, dd: 0 }); g[m].v += key === 'avg' ? d.revenue : d[key]; g[m].dd += d.hasData ? 1 : 0; });
-  return { t: c.t, series: Object.entries(g).map(([m, x]) => [m.slice(2), key === 'avg' ? x.v / (x.dd || 1) : x.v]) };
+  return { t: c.t, series: Object.entries(g).map(([m, x]) => [fi(m.slice(2)), key === 'avg' ? x.v / (x.dd || 1) : x.v]) };
 }
 function barChart(series) {
   if (!series.length || series.every(s => !s[1])) return `<p class="muted" style="text-align:center;padding:60px 0">${t('no_data')}</p>`;
   const W = 900, H = 320, L = 64, B = 30, T = 14, vals = series.map(s => s[1]), mx = Math.max(0, ...vals), mn = Math.min(0, ...vals), rg = (mx - mn) || 1;
   const y = v => T + (H - T - B) * (1 - (v - mn) / rg), bw = (W - L - 10) / series.length, ticks = 5;
   let s = `<svg viewBox="0 0 ${W} ${H}">`;
-  for (let i = 0; i <= ticks; i++) { const v = mn + rg * i / ticks, yy = y(v); s += `<line x1="${L}" x2="${W - 6}" y1="${yy}" y2="${yy}" stroke="currentColor" opacity=".1"/><text x="${L - 8}" y="${yy + 4}" text-anchor="end">${Math.abs(v) >= 1e6 ? (v / 1e6).toFixed(1) + 'M' : Math.abs(v) >= 1e3 ? (v / 1e3).toFixed(0) + 'k' : v.toFixed(0)}</text>`; }
+  for (let i = 0; i <= ticks; i++) {
+    const v = mn + rg * i / ticks, yy = y(v);
+    const lbl = Math.abs(v) >= 1e6 ? (v / 1e6).toFixed(1) + (lang === 'bn' ? 'M' : 'M') : Math.abs(v) >= 1e3 ? (v / 1e3).toFixed(0) + (lang === 'bn' ? 'K' : 'k') : v.toFixed(0);
+    s += `<line x1="${L}" x2="${W - 6}" y1="${yy}" y2="${yy}" stroke="currentColor" opacity=".1"/><text x="${L - 8}" y="${yy + 4}" text-anchor="end">${esc(fi(lbl))}</text>`;
+  }
   const step = Math.ceil(series.length / 16);
   series.forEach(([lb, v], i) => {
     const x = L + i * bw + bw * .15, w = bw * .7, y0 = y(0), yy = y(v);
-    s += `<rect class="bar ${v < 0 ? 'neg' : ''}" x="${x}" y="${Math.min(y0, yy)}" width="${w}" height="${Math.max(1, Math.abs(y0 - yy))}" rx="3"><title>${esc(lb)}: ${fm(v)}</title></rect>`;
-    if (i % step === 0) s += `<text x="${x + w / 2}" y="${H - 10}" text-anchor="middle">${esc(lb)}</text>`;
-    if (series.length <= 14 && v) s += `<text x="${x + w / 2}" y="${(v >= 0 ? yy : yy + 12) - 4}" text-anchor="middle" style="font-weight:700">${Math.abs(v) >= 1e5 ? (v / 1e3).toFixed(0) + 'k' : Math.round(v)}</text>`;
+    const topLbl = Math.abs(v) >= 1e5 ? (v / 1e3).toFixed(0) + 'k' : String(Math.round(v));
+    s += `<rect class="bar ${v < 0 ? 'neg' : ''}" x="${x}" y="${Math.min(y0, yy)}" width="${w}" height="${Math.max(1, Math.abs(y0 - yy))}" rx="3"><title>${esc(fi(lb))}: ${fm(v)}</title></rect>`;
+    if (i % step === 0) s += `<text x="${x + w / 2}" y="${H - 10}" text-anchor="middle">${esc(fi(lb))}</text>`;
+    if (series.length <= 14 && v) s += `<text x="${x + w / 2}" y="${(v >= 0 ? yy : yy + 12) - 4}" text-anchor="middle" style="font-weight:700">${esc(fi(topLbl))}</text>`;
   });
   return s + '</svg>';
 }
 async function pgDash() {
   await flushSave();
   const v = $('#viewIn') || $('#view');
-  v.innerHTML = `<div class="card"><div class="row"><div class="fit"><div class="seg">${['daily', 'monthly', 'custom'].map(m => `<button data-m="${m}" class="${DS.mode === m ? 'on' : ''}">${t(m)}</button>`).join('')}</div></div>
-  ${DS.mode === 'daily' ? `<div class="fit"><input type="month" id="dm" value="${DS.ym}"></div>` : DS.mode === 'monthly' ? `<div class="fit"><input type="number" id="dy" value="${DS.year}" min="2000" max="2100" style="width:110px"></div>` : `<div class="fit"><input type="date" id="df" value="${DS.from}"></div><div class="fit"><input type="date" id="dt" value="${DS.to}"></div>`}
+  v.innerHTML = `<div class="card"><div class="row" style="align-items:center"><div class="fit"><div class="seg">${['daily', 'monthly', 'custom'].map(m => `<button data-m="${m}" class="${DS.mode === m ? 'on' : ''}">${t(m)}</button>`).join('')}</div></div>
+  ${DS.mode === 'daily' ? `<div class="fit" style="display:flex;align-items:center;gap:6px"><input type="month" id="dm" value="${DS.ym}" style="width:auto">${monthBnHint(DS.ym)}</div>` : DS.mode === 'monthly' ? `<div class="fit"><input type="number" id="dy" value="${DS.year}" min="2000" max="2100" style="width:110px"></div>` : `<div class="fit"><input type="date" id="df" value="${DS.from}" style="width:auto"></div><div class="fit"><input type="date" id="dt" value="${DS.to}" style="width:auto"></div>`}
   <div class="muted">${t('click_card')}</div></div></div>
   <div class="kpis mt" id="kp"></div><div class="card chart mt"><h3 id="ct" style="margin-bottom:10px"></h3><div id="cg">${t('loading')}</div></div>`;
   $$('[data-m]').forEach(b => b.onclick = () => { DS.mode = b.dataset.m; pgDash(); });
   const bind = (id, k, num) => { const e = $('#' + id); if (e) e.onchange = () => { DS[k] = num ? +e.value : e.value; pgDash(); }; };
   bind('dm', 'ym'); bind('dy', 'year', 1); bind('df', 'from'); bind('dt', 'to');
   let d; try { d = await dashData(); } catch (e) { $('#cg').innerHTML = `<span class="bad">${esc(e.message)}</span>`; return; }
-  $('#kp').innerHTML = KPI.map(([k, lb, u, c]) => `<button class="kpi ${DS.key === k ? 'on' : ''}" data-k="${k}" style="--c:${c}"><small>${t(lb)}</small><b>${fm(d.t[k])}</b><em>${u}</em></button>`).join('');
+  $('#kp').innerHTML = KPI.map(([k, lb, u, c]) => `<button class="kpi ${DS.key === k ? 'on' : ''}" data-k="${k}" style="--c:${c}"><small>${t(lb)}</small><b>${fm(d.t[k])}</b><em>${t(u)}</em></button>`).join('');
   $$('.kpi').forEach(b => b.onclick = () => { DS.key = b.dataset.k; pgDash(); });
   const cur = KPI.find(x => x[0] === DS.key);
   $('#ct').textContent = `${t('graph_of')} ${t(cur[1])} — ${t(DS.mode)}`; $('#cg').innerHTML = barChart(d.series);
@@ -884,10 +1405,24 @@ function sheetTable(model, k, manual) {
   return `<div class="tw"${k === 'b' ? ' style="max-height:none"' : ''}><table><thead><tr>${H.map((h, i) => `<th title="${colLetter(i + 1)}">${esc(h)}</th>`).join('')}${manual ? `<th>${t('manual_on')}</th><th>${t('manual_rate')}<br>Octane</th><th>Diesel</th>` : ''}</tr>${subRow}</thead><tbody>${rows}${foot}</tbody></table></div>${extra}`;
 }
 
+async function pgCustomModule(v, cs) {
+  if (!MD || MDym !== YM) await loadMonth(YM);
+  const ed = canEdit();
+  v.innerHTML = monthBar(`<div class="fit" style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+    ${exportBtns()}
+    ${isAdmin() ? `<button type="button" class="btn sm" id="csCfgBtn">⚙ ${lang === 'bn' ? 'সেটিংস' : 'Configure'}</button>` : ''}
+  </div>`) + `<div id="sh"></div>`;
+  bindMonth(() => pgCustomModule(v, cs));
+  bindExportBtns('custom_' + cs.id, false);
+  const cfg = $('#csCfgBtn', v);
+  if (cfg) cfg.onclick = () => { SETTAB = 'master'; location.hash = '#/settings'; };
+  renderCustomPolSheet(cs, MD, YM, ed);
+}
+
 async function pgReports() {
   const v = $('#viewIn') || $('#view'); v.innerHTML = t('loading');
   let d; try { d = await reportData(); } catch (e) { v.innerHTML = `<div class="card bad">${esc(e.message)}</div>`; return; }
-  const customSheets = (S.customSheets || []).filter(cs => cs.active !== false);
+  const customSheets = (S.customSheets || []).filter(cs => canSeeCustomSheet(cs) && (cs.placement || 'pol') !== 'menu');
   const validTabs = [...Calc.ORDER, ...customSheets.map(cs => 'custom_' + cs.id)];
   if (!validTabs.includes(RP.tab)) RP.tab = 'p';
   const isCustomTab = RP.tab.startsWith('custom_');
@@ -1033,18 +1568,19 @@ function directPrint(k, fromReports) {
   else { M = MD; period = YM; }
   if (!M) return directExport(k, 'pdf', fromReports);
   const pl = periodLabel(period);
-  let sheetHtml = '', sheetName = '';
+  let sheetHtml = '', sheetName = '', csColsLen = 8;
   if (String(k).startsWith('custom_')) {
     const cs = (S.customSheets || []).find(x => 'custom_' + x.id === k);
     if (!cs) return toast('Sheet not found', 1);
     sheetName = lang === 'bn' && cs.nameBn ? cs.nameBn : cs.name;
+    csColsLen = (cs.columns || []).length;
     sheetHtml = buildCustomSheetExportHtml(cs, M, pl);
   } else {
     const model = Calc.sheetsModel(M, period);
     sheetName = Calc.getTitle(k, S, lang);
     sheetHtml = buildSheetExportHtml(model, k, pl);
   }
-  const orient = (k === 'b' || k === 'm') ? 'portrait' : 'landscape';
+  const orient = (k === 'b' || k === 'm' || (String(k).startsWith('custom_') && csColsLen <= 6)) ? 'portrait' : 'landscape';
   openSheetPrint(sheetHtml, orient, `${S.company || 'CSD'} - ${sheetName} - ${pl}`);
 }
 function buildSheetExportHtml(model, k, pl) {
@@ -1088,12 +1624,24 @@ async function directExport(k, action, fromReports) {
     const cs = isCust ? (S.customSheets || []).find(x => 'custom_' + x.id === k) : null;
     const sheetName = isCust ? (cs ? (lang === 'bn' && cs.nameBn ? cs.nameBn : cs.name) : k) : Calc.getTitle(k, S, lang);
     if (action === 'pdf') {
+      const clientPdf = async () => {
+        const inner = isCust ? (cs ? buildCustomSheetExportHtml(cs, M, pl) : '') : buildSheetExportHtml(Calc.sheetsModel(M, period), k, pl);
+        const orient = (k === 'b' || k === 'm' || (isCust && cs && (cs.columns || []).length <= 6)) ? 'portrait' : 'landscape';
+        return downloadHtmlAsPdf(inner, `${sheetName} - ${pl}.pdf`, orient);
+      };
+      // jsPDF on the server has no Bangla glyphs, so Bangla mode always uses the browser engine.
+      if (lang === 'bn') { if (await clientPdf()) return; }
       const body = { sheet: k, M };
       if (typeof period === 'string') body.ym = period; else { body.from = period.from; body.to = period.to; }
       toast('PDF...');
-      const r = await fetch('/api/export-pdf', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + getToken() }, body: JSON.stringify(body) });
-      if (!r.ok) throw new Error((await r.json()).error || 'PDF failed');
-      triggerBlobDownload(await r.blob(), `${sheetName} - ${pl}.pdf`);
+      try {
+        const r = await fetch('/api/export-pdf', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + getToken() }, body: JSON.stringify(body) });
+        if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'PDF failed');
+        triggerBlobDownload(await r.blob(), `${sheetName} - ${pl}.pdf`);
+      } catch (er) {
+        if (lang !== 'bn' && await clientPdf()) return;
+        throw er;
+      }
       return;
     }
     if (action === 'word') {
@@ -1161,7 +1709,6 @@ function buildExportModal(sheets, action) {
     };
   }; wire();
 }
-function periodLabel(p) { return typeof p === 'string' ? new Date(p + '-01T00:00:00Z').toLocaleString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' }) : p.from + ' → ' + p.to; }
 function doPrint(keys, st) {
   const model = EXC.model, pl = periodLabel(EXC.period);
   const html = keys.map(k => {
@@ -1186,7 +1733,7 @@ function printLetter() {
 }
 async function letterPdf() {
   const name = `${LT.docNo || LT.docType || 'document'}.pdf`;
-  if (!window.html2pdf) { toast(lang === 'bn' ? 'PDF লাইব্রেরি লোড হয়নি, প্রিন্ট ভিউ খুলছে' : 'PDF library not loaded, opening print view', 1); return printLetter(); }
+  if (!(await loadPdfLib())) { toast(lang === 'bn' ? 'PDF লাইব্রেরি লোড হয়নি, প্রিন্ট ভিউ খুলছে' : 'PDF library not loaded, opening print view', 1); return printLetter(); }
   const wrap = document.createElement('div');
   wrap.style.cssText = 'position:fixed;left:-10000px;top:0;width:794px;background:#fff';
   wrap.innerHTML = `<div class="paper" style="box-shadow:none;margin:0;width:794px;min-height:0;padding:50px 60px;${paperStyle(LT)}">${paperInner(LT)}</div>`;
@@ -1216,12 +1763,12 @@ function printHtml(html, orient, margin = '10mm') {
 /* ===== MANAGEMENT & STAFFS (with Serial Reordering) ===== */
 let STAFF = [], SQ = '', SR = '';
 const initials = nm => esc((nm || '?').split(/\s+/).map(w => w[0]).join('').slice(0, 2).toUpperCase());
-async function moveStaff(idx, dir) {
+async function moveStaff(idx, dir, onDone) {
   const target = idx + dir;
   if (target < 0 || target >= STAFF.length) return;
   const ids = STAFF.map(s => s.id);
   [ids[idx], ids[target]] = [ids[target], ids[idx]];
-  try { STAFF = await api('staff/reorder', { method: 'POST', body: { ids } }); toast(t('saved_ok')); pgStaff(); } catch (e) { toast(e.message, 1); }
+  try { STAFF = await api('staff/reorder', { method: 'POST', body: { ids } }); toast(t('saved_ok')); (onDone || pgStaff)(); } catch (e) { toast(e.message, 1); }
 }
 let MG_TAB = 'staff'; // 'staff' | 'users'
 let ADMIN_MASTER_UNLOCKED = false;
@@ -1291,8 +1838,9 @@ async function renderUsersTab(sb) {
 
   const photoAvatar = (u) => {
     const st = getStaffObj(u.staffCode);
-    if (st && st.photo) {
-      return `<img class="av sm" src="${esc(st.photo)}" title="${esc(st.name)} (${esc(st.code)})" style="width:32px;height:32px;object-fit:cover;border-radius:50%;margin-right:8px;vertical-align:middle;display:inline-block">`;
+    const ph = u.photo || (st && st.photo) || '';
+    if (ph) {
+      return `<img class="av sm" src="${esc(ph)}" alt="${esc(u.name || '')}" title="${esc(u.name || '')}${st ? ' (' + esc(st.code) + ')' : ''}" style="width:32px;height:32px;object-fit:cover;border-radius:50%;margin-right:8px;vertical-align:middle;display:inline-block">`;
     }
     const init = (u.name || '?')[0].toUpperCase();
     return `<div class="av sm" style="width:32px;height:32px;border-radius:50%;background:var(--pri);color:#fff;display:inline-flex;align-items:center;justify-content:center;font-weight:700;font-size:13px;margin-right:8px;vertical-align:middle">${esc(init)}</div>`;
@@ -1483,14 +2031,16 @@ async function renderStaffTab(sb) {
   $$('[data-d]').forEach(b => b.onclick = async () => { if (await uiConfirm(t('confirm_del'))) { await api('staff/' + b.dataset.d, { method: 'DELETE' }); pgStaff(); } });
 }
 
-function staffForm(x) {
+function staffForm(x, onDone, fromHome) {
   const defaultCode = x.code || ('CSD-FS-A' + (x.order || (STAFF.length + 1)));
   const F = JSON.parse(JSON.stringify({ code: defaultCode, extra: [], ...x })), roles = [...new Set([...(S.staffRoles || []), ...STAFF.map(s => s.designation).filter(Boolean)])];
   const m = modal(`<div class="mh"><h3>${x.id ? t('staff_edit') : t('staff_add')}</h3><button class="btn sm" id="c">✕</button></div>
   <div class="grid g2">
-    <div><label>${t('staff_code')}</label><input id="fc" value="${esc(F.code || '')}" placeholder="CSD-FS-A1"></div>
+    ${fromHome ? '' : `<div><label>${t('staff_code')}</label><input id="fc" value="${esc(F.code || '')}" placeholder="CSD-FS-A1"></div>`}
     <div><label>${t('name')}</label><input id="fn" value="${esc(F.name || '')}"></div>
+    <div><label>${t('name')} (বাংলা)</label><input id="fnb" value="${esc(F.nameBn || '')}" placeholder="${lang === 'bn' ? 'ঐচ্ছিক — না দিলে নিজে থেকে বাংলা হবে' : 'optional'}" data-nobn></div>
     <div><label>${t('designation')}</label><input id="fd" list="rl" value="${esc(F.designation || '')}"><datalist id="rl">${roles.map(r => `<option value="${esc(r)}">`).join('')}</datalist></div>
+    <div><label>${t('designation')} (বাংলা)</label><input id="fdb" value="${esc(F.designationBn || '')}" placeholder="${lang === 'bn' ? 'ঐচ্ছিক' : 'optional'}" data-nobn></div>
     <div><label>${t('phone')}</label><input id="fp" value="${esc(F.phone || '')}"></div>
     <div><label>${t('email')}</label><input id="fe" value="${esc(F.email || '')}"></div>
     <div><label>${t('serial')}</label><input id="fo" type="number" min="1" value="${esc(F.order || (STAFF.length + 1))}"></div>
@@ -1503,8 +2053,9 @@ function staffForm(x) {
   const drawEx = () => { $('#ex').innerHTML = F.extra.map((e, i) => `<div class="row xr" style="margin-bottom:6px"><div><input data-x="k" placeholder="${t('info_label')}" value="${esc(e.k)}"></div><div><input data-x="v" placeholder="${t('info_value')}" value="${esc(e.v)}"></div><div class="fit"><button class="btn sm danger" data-rx="${i}">✕</button></div></div>`).join(''); $$('[data-rx]', m).forEach(b => b.onclick = () => { sync(); F.extra.splice(+b.dataset.rx, 1); drawEx(); }); }; drawEx();
   $('#ax').onclick = () => { sync(); F.extra.push({ k: '', v: '' }); drawEx(); }; $('#c').onclick = $('#c2').onclick = closeModal;
   $('#sv').onclick = async () => {
-    sync(); F.code = $('#fc').value.trim(); F.name = $('#fn').value.trim(); F.designation = $('#fd').value.trim(); F.phone = $('#fp').value.trim(); F.email = $('#fe').value.trim(); F.address = $('#fa').value.trim(); F.order = +$('#fo').value || 1; F.extra = F.extra.filter(e => e.k || e.v);
-    if (!F.name) return toast(t('name'), 1); try { await api('staff', { method: 'POST', body: F }); closeModal(); toast(t('saved_ok')); pgStaff(); } catch (e) { toast(e.message, 1); }
+    if (fromHome && !x.id) delete F.code;
+    sync(); if ($('#fc')) F.code = $('#fc').value.trim(); F.nameBn = $('#fnb').value.trim(); F.designationBn = $('#fdb').value.trim(); F.name = $('#fn').value.trim(); F.designation = $('#fd').value.trim(); F.phone = $('#fp').value.trim(); F.email = $('#fe').value.trim(); F.address = $('#fa').value.trim(); F.order = +$('#fo').value || 1; F.extra = F.extra.filter(e => e.k || e.v);
+    if (!F.name) return toast(t('name'), 1); try { await api('staff', { method: 'POST', body: F }); closeModal(); toast(t('saved_ok')); (onDone || pgStaff)(); } catch (e) { toast(e.message, 1); }
   };
 }
 
@@ -1909,17 +2460,21 @@ async function saveSettings(part) { try { S = { ...S, ...(await api('settings', 
 async function pgSettings() {
   const v = $('#viewIn') || $('#view');
   if (!isAdmin()) { v.innerHTML = `<div class="card bad">${t('admin_only')}</div>`; return; }
-  const tabs = ['general', 'home', 'brand', 'theme', 'master'];
-  const tt = { general: 'set_general', home: 'set_home', brand: 'set_brand', theme: 'set_theme', export: 'set_export', master: 'set_master' };
+  const tabs = ['general', 'home', 'brand', 'theme', 'excel', 'master'];
+  const tt = { general: 'set_general', home: 'set_home', brand: 'set_brand', theme: 'set_theme', excel: 'set_excel', export: 'set_export', master: 'set_master' };
   v.innerHTML = `<div class="set-top">
     <div class="tabs" style="margin:0">${tabs.map(k => `<button data-st="${k}" class="${SETTAB === k ? 'on' : ''}">${t(tt[k])}</button>`).join('')}</div>
     <div class="set-backup">
-      <button type="button" class="btn sm pri" id="dlZip">⬇ Full Site ZIP</button>
+      <button type="button" class="btn sm pri" id="dlUpdateZip">⬇ Update ZIP (GitHub)</button>
+      <button type="button" class="btn sm" id="dlZip">⬇ Full Site ZIP</button>
       <button type="button" class="btn sm" id="dlDb">⬇ Database (JSON)</button>
       <input type="date" id="dayPick" value="${todayStr()}" style="width:auto">
       <button type="button" class="btn sm" id="dlDay">⬇ Daily data</button>
     </div>
   </div><div class="card" id="sb"></div>`;
+  $('#dlUpdateZip').onclick = async () => {
+    try { await downloadFile('/api/download-update-zip', 'csd-fs-github-update.zip'); } catch (e) { toast(e.message, 1); }
+  };
   $('#dlZip').onclick = async () => {
     try { await downloadFile('/api/download-zip', 'csd-fs-full-site.zip'); } catch (e) { toast(e.message, 1); }
   };
@@ -2027,6 +2582,35 @@ async function pgSettings() {
     <div class="mt"><label>${t('staff_roles')}</label><input id="t_r" value="${esc((S.staffRoles || []).join(', '))}"></div>${saveBtn}`;
     ['t_p:primary', 't_a:accent', 't_s:sidebar'].forEach(x => { const [id, k] = x.split(':'); $('#' + id).oninput = e => { S[k] = e.target.value; applyTheme(); }; });
     $('#ss').onclick = () => saveSettings({ theme: $('#t_m').value, lang: $('#t_l').value, primary: $('#t_p').value, accent: $('#t_a').value, sidebar: $('#t_s').value, showEmojis: $('#t_em').checked, staffRoles: $('#t_r').value.split(',').map(x => x.trim()).filter(Boolean) }).then(render);
+  } else if (SETTAB === 'excel') {
+    renderExcelSoftwareImporter(sb, async (newSheets, importMonth, sheetRowsMap) => {
+      const customSheets = JSON.parse(JSON.stringify(S.customSheets || []));
+      const added = [];
+      newSheets.forEach(ns => {
+        const idx = customSheets.findIndex(x => x.id === ns.id);
+        if (idx >= 0) customSheets[idx] = ns;
+        else customSheets.push(ns);
+        added.push(ns);
+      });
+      await saveSettings({ customSheets });
+      if (importMonth && sheetRowsMap && Object.keys(sheetRowsMap).length) {
+        const mData = await api('month/' + importMonth);
+        mData.customSheets = mData.customSheets || {};
+        Object.entries(sheetRowsMap).forEach(([cid, rws]) => { mData.customSheets[cid] = rws; });
+        await api('month/' + importMonth, { method: 'PUT', body: mData });
+        if (MD && MDym === importMonth) {
+          MD.customSheets = MD.customSheets || {};
+          Object.entries(sheetRowsMap).forEach(([cid, rws]) => { MD.customSheets[cid] = rws; });
+        }
+        YM = importMonth;
+      }
+      render();
+      const first = added[0];
+      if (first) {
+        if (first.placement === 'menu') location.hash = '#/cs/' + first.id;
+        else { RP.tab = 'custom_' + first.id; polOpen = true; location.hash = '#/reports/custom_' + first.id; }
+      }
+    });
   } else if (SETTAB === 'master') settingsMaster(sb, saveBtn);
 }
 function settingsMaster(sb, saveBtn) {
@@ -2036,26 +2620,49 @@ function settingsMaster(sb, saveBtn) {
   const sheetColNames = JSON.parse(JSON.stringify(S.sheetColNames || {}));
   const customSheets = JSON.parse(JSON.stringify(S.customSheets || []));
   const lbl = S.menuLabels || {};
-  const labelRows = MENUS.filter(m => m[0] !== 'dashboard').map(m => `<div class="row" style="margin-bottom:8px;align-items:center"><div class="fit" style="min-width:170px"><b>${t(m[2])}</b></div><div><input data-ml="${m[0]}" placeholder="${t(m[2])}" value="${esc(lbl[m[0]] || '')}"></div></div>`).join('');
+  const labelRows = [
+    ...MENUS.filter(m => m[0] !== 'dashboard').map(m => `<div class="row" style="margin-bottom:8px;align-items:center"><div class="fit" style="min-width:170px"><b>${t(m[2])}</b></div><div><input data-ml="${m[0]}" placeholder="${t(m[2])}" value="${esc(lbl[m[0]] || '')}"></div></div>`),
+    ...customSheets.map(cs => {
+      const k = 'cs_' + cs.id;
+      const def = (lang === 'bn' && cs.nameBn) ? cs.nameBn : cs.name;
+      return `<div class="row" style="margin-bottom:8px;align-items:center"><div class="fit" style="min-width:170px"><b>${esc(def)}</b> <span class="pill">Excel</span></div><div><input data-ml="${esc(k)}" placeholder="${esc(def)}" value="${esc(lbl[k] || '')}"></div></div>`;
+    })
+  ].join('');
   const ref = Calc.ORDER.map(k => {
     const h = Calc.getHeads(k, S);
     return `<tr><td><b>${esc(Calc.getTitle(k, S, lang))}</b> <span class="pill">${k}</span></td><td style="white-space:normal">${h.map((x, i) => `<b>${colLetter(i + 1)}</b>=${esc(x)}`).join(' · ')}</td></tr>`;
   }).join('');
 
-  const matrixRows = MENUS.map(m => {
-    const k = m[0];
-    const isVisible = !hid.has(k);
-    const reqRole = rm[k] || (k === 'settings' ? 'admin' : (['purchase', 'audit', 'salary', 'staff', 'letter'].includes(k) ? 'moderator' : 'view'));
-    return `<tr>
-      <td><b>${t(m[2])}</b></td>
-      <td><label class="chk"><input type="checkbox" data-hm="${k}" ${isVisible ? 'checked' : ''}><span>${isVisible ? 'Visible' : 'Hidden'}</span></label></td>
-      <td><select data-rmk="${k}">
-        <option value="admin" ${reqRole === 'admin' ? 'selected' : ''}>Admin Only</option>
-        <option value="moderator" ${reqRole === 'moderator' ? 'selected' : ''}>Admin & Moderator</option>
-        <option value="view" ${reqRole === 'view' ? 'selected' : ''}>All (Admin, Moderator, Viewer)</option>
-      </select></td>
-    </tr>`;
-  }).join('');
+  const matrixRows = [
+    ...MENUS.map(m => {
+      const k = m[0];
+      const isVisible = !hid.has(k);
+      const reqRole = rm[k] || (k === 'settings' ? 'admin' : (['purchase', 'audit', 'salary', 'staff', 'letter'].includes(k) ? 'moderator' : 'view'));
+      return `<tr>
+        <td><b>${t(m[2])}</b></td>
+        <td><label class="chk"><input type="checkbox" data-hm="${k}" ${isVisible ? 'checked' : ''}><span>${isVisible ? 'Visible' : 'Hidden'}</span></label></td>
+        <td><select data-rmk="${k}">
+          <option value="admin" ${reqRole === 'admin' ? 'selected' : ''}>Admin Only</option>
+          <option value="moderator" ${reqRole === 'moderator' ? 'selected' : ''}>Admin & Moderator</option>
+          <option value="view" ${reqRole === 'view' ? 'selected' : ''}>All (Admin, Moderator, Viewer)</option>
+        </select></td>
+      </tr>`;
+    }),
+    ...customSheets.map(cs => {
+      const k = 'cs_' + cs.id;
+      const isVisible = !hid.has(k) && cs.active !== false;
+      const reqRole = rm[k] || cs.minRole || 'view';
+      return `<tr>
+        <td><b>${esc((lang === 'bn' && cs.nameBn) ? cs.nameBn : cs.name)}</b> <span class="pill">${esc(cs.placement || 'pol')}</span></td>
+        <td><label class="chk"><input type="checkbox" data-hm="${esc(k)}" ${isVisible ? 'checked' : ''}><span>${isVisible ? 'Visible' : 'Hidden'}</span></label></td>
+        <td><select data-rmk="${esc(k)}">
+          <option value="admin" ${reqRole === 'admin' ? 'selected' : ''}>Admin Only</option>
+          <option value="moderator" ${reqRole === 'moderator' ? 'selected' : ''}>Admin & Moderator</option>
+          <option value="view" ${reqRole === 'view' ? 'selected' : ''}>All (Admin, Moderator, Viewer)</option>
+        </select></td>
+      </tr>`;
+    })
+  ].join('');
 
   sb.innerHTML = `<div class="set-sec">
     <h4>${t('role_matrix') || 'Menu Access & Role Matrix'}</h4>
@@ -2072,8 +2679,11 @@ function settingsMaster(sb, saveBtn) {
     <div id="scEditor"></div>
   </div>
   <div class="set-sec">
-    <h4>${lang === 'bn' ? 'কাস্টম Excel / POL শিট বিল্ডার (নিজের মতো শিট ও সূত্র তৈরি করুন)' : 'Custom POL Sheet Builder (Create Your Own Sheet & Formula Format)'}</h4>
-    <p class="muted" style="margin-top:0">${lang === 'bn' ? 'নিজের মতো শিট, কলাম এবং সূত্র (যেমন C*D, SUM(B:D)) বানিয়ে Save & Run দিলে POL State-এ সফটওয়্যারের মতো চালু হয়ে যাবে।' : 'Design your own custom sheet with Text, Date, Number & Formula columns. Click "Save & Run in POL" to add it live to POL State and Excel/PDF exports.'}</p>
+    <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:6px">
+      <h4 style="margin:0">${lang === 'bn' ? 'কাস্টম Excel / POL ও Menubar সফটওয়্যার বিল্ডার' : 'Custom Excel, POL State & Menubar Software Builder'}</h4>
+      <button type="button" class="btn sm pri" id="goExcelImp">＋ ${lang === 'bn' ? 'Excel আপলোড করে সফটওয়্যার বানান' : 'Add an Excel File'}</button>
+    </div>
+    <p class="muted" style="margin-top:0">${lang === 'bn' ? 'যেকোনো শিট POL State বা সরাসরি Sidebar Menubar-এ নতুন সফটওয়্যার হিসেবে যুক্ত ও নিয়ন্ত্রণ করুন।' : 'Design or manage custom modules. Set Placement to POL State, Sidebar Menubar, or Both, then click Save & Open.'}</p>
     <div id="csBuilder"></div>
   </div>
   <div class="set-sec">
@@ -2083,13 +2693,21 @@ function settingsMaster(sb, saveBtn) {
     <details class="mt"><summary>${t('col_ref')}</summary><div class="tw mt"><table><tbody>${ref}</tbody></table></div></details>
   </div>${saveBtn}`;
 
+  const goExcel = $('#goExcelImp', sb);
+  if (goExcel) goExcel.onclick = () => { SETTAB = 'excel'; pgSettings(); };
+
   renderSheetColEditor($('#scEditor'), sheetNames, sheetColNames);
   renderCustomSheetBuilder($('#csBuilder'), customSheets, async cs => {
     cs.active = true;
     await saveSettings({ sheetNames, sheetColNames, customSheets });
-    RP.tab = 'custom_' + cs.id;
-    polOpen = true;
-    location.hash = '#/reports/custom_' + cs.id;
+    render();
+    if (cs.placement === 'menu') {
+      location.hash = '#/cs/' + cs.id;
+    } else {
+      RP.tab = 'custom_' + cs.id;
+      polOpen = true;
+      location.hash = '#/reports/custom_' + cs.id;
+    }
   });
 
   const sync = () => { $$('.cr').forEach((r, i) => { const o = cols[i]; $$('[data-f]', r).forEach(x => o[x.dataset.f] = x.type === 'checkbox' ? x.checked : x.value); }); };
@@ -2103,6 +2721,7 @@ function settingsMaster(sb, saveBtn) {
     const newHidden = $$('[data-hm]').filter(x => !x.checked).map(x => x.dataset.hm);
     const newRoleMap = {};
     $$('[data-rmk]').forEach(sel => newRoleMap[sel.dataset.rmk] = sel.value);
+    customSheets.forEach(cs => { if (newRoleMap['cs_' + cs.id]) cs.minRole = newRoleMap['cs_' + cs.id]; });
     const menuLabels = {};
     $$('[data-ml]').forEach(x => { if (x.value.trim()) menuLabels[x.dataset.ml] = x.value.trim(); });
     saveSettings({ menuHidden: newHidden, roleMenus: newRoleMap, menuLabels, sheetNames, sheetColNames, customSheets, customCols: cols.filter(c => c.formula.trim()) }).then(render);
