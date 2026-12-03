@@ -322,11 +322,11 @@ async function build(M, period, S, sheets, opts) {
       const r = 5 + ri;
       const arr = cols.map(col => {
         if (col.type === 'formula') {
-          let f = String(col.formula || '').replace(/^\s*=/, '').trim();
+          let f = String(col.formula || '').replace(/^\s*=/, '').replace(/\$/g, '').trim();
           if (!f) return 0;
           f = f.replace(/\{r\}/gi, String(r));
-          f = f.replace(/\bSUM\s*\(\s*([A-Z]{1,2})\d*\s*:\s*([A-Z]{1,2})\d*\s*\)/gi, (_, a, b) => `SUM(${a.toUpperCase()}${r}:${b.toUpperCase()}${r})`);
-          f = f.replace(/\b([A-Z]{1,2})\b(?!\d|\()/gi, (_, L) => `${L.toUpperCase()}${r}`);
+          f = f.replace(/\b(SUM|AVERAGE|MAX|MIN)\s*\(\s*([A-Z]{1,2})\d*\s*:\s*([A-Z]{1,2})\d*\s*\)/gi, (_, fn, a, b) => `${fn.toUpperCase()}(${a.toUpperCase()}${r}:${b.toUpperCase()}${r})`);
+          f = f.replace(/\b([A-Z]{1,2})\b(?!\d|\()/gi, (m, L) => ['SUM', 'AVERAGE', 'ABS', 'ROUND', 'MAX', 'MIN', 'IF', 'AND', 'OR'].includes(L.toUpperCase()) ? m : `${L.toUpperCase()}${r}`);
           return F(f);
         }
         if (col.type === 'number') return n(rowObj[col.key]);

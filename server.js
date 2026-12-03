@@ -1,21 +1,11 @@
 const express = require('express'), fs = require('fs'), path = require('path'), crypto = require('crypto');
 const bcrypt = require('bcryptjs'), jwt = require('jsonwebtoken');
-const { createClient } = require('@supabase/supabase-js');
 const Calc = require('./public/calc.js');
 const { compute } = Calc;
 const buildXlsx = require('./xlsx.js');
 
 const DATA = path.join(__dirname, 'data'), FILE = path.join(DATA, 'db.json');
 fs.mkdirSync(DATA, { recursive: true });
-
-const SUPABASE_URL = process.env.SUPABASE_URL;
-const SUPABASE_KEY = process.env.SUPABASE_SERVICE_KEY || process.env.SUPABASE_KEY;
-const SB_TABLE = 'csd_data';
-const SB_ROW_ID = 1;
-
-const supabase = (SUPABASE_URL && SUPABASE_KEY)
-  ? createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: false } })
-  : null;
 
 const defaultServices = [
   { id: 'svc1', title: 'Diesel Load', titleBn: 'ডিজেল লোড', desc: 'CSD Filling Station Diesel Load Service', descBn: 'সিএসডি ফিলিং স্টেশন ডিজেল লোড সার্ভিস', image: '', icon: '⛽', active: true },
@@ -38,7 +28,7 @@ const defaultPadProducts = [
 
 const defaults = {
   users: [], docs: [], months: {}, salaries: {}, customers: [], parts: [], services: [], bookings: [], smsLog: [], smsMeta: {}, staff: [], letters: [], padTemplates: [],
-  templates: [
+    templates: [
     { id: 't1', name: 'Payment Due Reminder', text: 'প্রিয় {name}, {company}-এ আপনার {reg} গাড়ির বিল বাবদ {due} টাকা বকেয়া আছে। অনুগ্রহ করে পরিশোধ করুন।' },
     { id: 't2', name: 'Service Completed', text: 'প্রিয় {name}, আপনার {reg} গাড়ির সার্ভিস সম্পন্ন হয়েছে। গাড়ি নিয়ে যাওয়ার জন্য অনুরোধ রইল। - {company}' },
     { id: 't3', name: 'Booking Confirmation', text: 'প্রিয় {name}, {company}-এ আপনার সার্ভিস বুকিং নিশ্চিত করা হয়েছে। ধন্যবাদ।' }
@@ -82,122 +72,43 @@ const defaults = {
   }
 };
 
-function normalizeDb(raw) {
-  const merged = { ...defaults, ...(raw || {}) };
-  merged.settings = {
-    ...defaults.settings,
-    ...(merged.settings || {}),
-    sms: { ...defaults.settings.sms, ...((merged.settings && merged.settings.sms) || {}) },
-    rates: { ...defaults.settings.rates, ...((merged.settings && merged.settings.rates) || {}) },
-    exportDefaults: { ...defaults.settings.exportDefaults, ...((merged.settings && merged.settings.exportDefaults) || {}) },
-    printPrefs: { ...defaults.settings.printPrefs, ...((merged.settings && merged.settings.printPrefs) || {}) },
-    homeServices: Array.isArray(merged.settings?.homeServices) && merged.settings.homeServices.length ? merged.settings.homeServices : defaultServices,
-    padProducts: Array.isArray(merged.settings?.padProducts) && merged.settings.padProducts.length ? merged.settings.padProducts : defaultPadProducts
-  };
-  if (!Array.isArray(merged.padTemplates)) merged.padTemplates = [];
-  if (!merged.salaries || typeof merged.salaries !== 'object') merged.salaries = {};
-  if (Object.keys(merged.salaries).length === 0) {
-    const seedNov = [
-      { empId: '03580', name: 'SWO Md Azizul Haque (Retd)', position: 'Sr Executive', days: 30, basic: 20500, houseRent: '', mobile: 600, edn: 700, conveyance: 700, medical: 700, utility: 550, experties: 0, deduction: 0, doDays: 0, otherDoDays: 0, arear: '' },
-      { empId: '03581', name: 'Sgt Md Ayub Hossain (Retd)', position: 'Executive', days: 30, basic: 18000, houseRent: '', mobile: 600, edn: 700, conveyance: 600, medical: 600, utility: 500, experties: 0, deduction: 0, doDays: 2, otherDoDays: 0, arear: '' },
-      { empId: '03582', name: 'Sgt Md Shohab Ali (Retd)', position: 'Executive', days: 30, basic: 17500, houseRent: '', mobile: 500, edn: 600, conveyance: 600, medical: 600, utility: 450, experties: 0, deduction: 0, doDays: 2, otherDoDays: 0, arear: 1166.66 },
-      { empId: '03583', name: 'Sgt Md Abdur Rahman (Retd)', position: 'Executive', days: 30, basic: 17500, houseRent: '', mobile: 500, edn: 600, conveyance: 600, medical: 600, utility: 450, experties: 0, deduction: 0, doDays: 7, otherDoDays: 0, arear: 4183 },
-      { empId: '03584', name: 'Md Rabin Mia', position: 'Nozzleman', days: 30, basic: 12600, houseRent: '', mobile: 500, edn: 600, conveyance: 400, medical: 350, utility: 250, experties: 0, deduction: 0, doDays: 5, otherDoDays: 0, arear: '' },
-      { empId: '03585', name: 'Md Shafiqul Islam', position: 'Nozzleman', days: 30, basic: 12600, houseRent: '', mobile: 500, edn: 600, conveyance: 400, medical: 350, utility: 250, experties: 0, deduction: 1400, doDays: 6, otherDoDays: 0, arear: '' },
-      { empId: '-', name: 'Md Parvez Mia', position: 'Nozzleman', days: 30, basic: 12600, houseRent: '', mobile: 500, edn: 600, conveyance: 400, medical: 350, utility: 250, experties: 0, deduction: 0, doDays: 2, otherDoDays: 0, arear: '' },
-      { empId: '03586', name: 'Ayub Ali', position: 'Nozzleman', days: 30, basic: 12600, houseRent: '', mobile: 500, edn: 600, conveyance: 400, medical: 350, utility: 250, experties: 0, deduction: 1400, doDays: 4, otherDoDays: 0, arear: '' },
-      { empId: '03587', name: 'Arman Sheikh', position: 'Nozzleman', days: 30, basic: 12600, houseRent: '', mobile: 500, edn: 600, conveyance: 400, medical: 350, utility: 250, experties: 0, deduction: 0, doDays: 5, otherDoDays: 0, arear: '' },
-      { empId: '03588', name: 'Md Siddiqur Rahman', position: 'Nozzleman', days: 30, basic: 12600, houseRent: '', mobile: 500, edn: 600, conveyance: 400, medical: 350, utility: 250, experties: 0, deduction: 0, doDays: 5, otherDoDays: 0, arear: '' },
-      { empId: '03590', name: 'Md Abu Nayeem', position: 'Nozzleman', days: 30, basic: 12600, houseRent: '', mobile: 500, edn: 600, conveyance: 400, medical: 350, utility: 250, experties: 0, deduction: 0, doDays: 6, otherDoDays: 0, arear: '' },
-      { empId: '03591', name: 'Md Shohagh Islam', position: 'Nozzleman', days: 30, basic: 12300, houseRent: '', mobile: 500, edn: 600, conveyance: 400, medical: 350, utility: 200, experties: 0, deduction: 0, doDays: 4, otherDoDays: 0, arear: 1680 },
-      { empId: '03592', name: 'Md Samiul Islam', position: 'Nozzleman', days: 30, basic: 12300, houseRent: '', mobile: 500, edn: 600, conveyance: 400, medical: 350, utility: 200, experties: 0, deduction: 0, doDays: 4, otherDoDays: 0, arear: 1680 },
-      { empId: '03605', name: 'Abdullah Afridi Junayed', position: 'Nozzleman', days: 30, basic: 12300, houseRent: '', mobile: 500, edn: 600, conveyance: 400, medical: 350, utility: 200, experties: 0, deduction: 0, doDays: 1, otherDoDays: 0, arear: '' },
-      { empId: '03589', name: 'Raju Ahmed', position: 'CSA (Office Asst)', days: 30, basic: 12600, houseRent: '', mobile: 500, edn: 600, conveyance: 400, medical: 350, utility: 250, experties: 0, deduction: 0, doDays: 3, otherDoDays: 0, arear: '' },
-      { empId: '-', name: 'Md Shipon', position: 'Support Staff', days: 30, basic: 10200, houseRent: '', mobile: 450, edn: 450, conveyance: 300, medical: 300, utility: 200, experties: 0, deduction: 0, doDays: 0, otherDoDays: 0, arear: '' }
-    ];
-    const defaultSigs = ['Account', 'Manager', 'Audit', 'Head of Filling Station', 'CFO', 'DMD', 'MD'];
-    merged.salaries['2026-11'] = { title: 'Salary Sheet for Contractual Basis Manpower', note: "Note: Ser No-9 One day's Salary has been deducted due to negligence of duty.", houseRentPct: 50, rows: seedNov, signers: defaultSigs };
-  }
-  if (Array.isArray(merged.users)) merged.users.forEach(u => { delete u.rawPassword; });
-  delete merged.secret;
-  return merged;
-}
-
-let localSeed = fs.existsSync(FILE) ? JSON.parse(fs.readFileSync(FILE, 'utf8')) : defaults;
-let db = normalizeDb(localSeed);
-
-function writeLocalDb() {
-  const t = FILE + '.tmp';
-  fs.writeFileSync(t, JSON.stringify(db));
-  fs.renameSync(t, FILE);
-}
-
-let syncTimer = null;
-let savingInFlight = false;
-let pendingSave = false;
-
-async function pushToSupabase() {
-  if (!supabase) return;
-  if (savingInFlight) { pendingSave = true; return; }
-  savingInFlight = true;
-  try {
-    const cleanDb = normalizeDb(db);
-    delete cleanDb.secret;
-    const { error } = await supabase
-      .from(SB_TABLE)
-      .upsert({ id: SB_ROW_ID, data: cleanDb }, { onConflict: 'id' });
-    if (error) console.error('Supabase save error:', error.message);
-  } catch (err) {
-    console.error('Supabase unexpected save error:', err.message);
-  } finally {
-    savingInFlight = false;
-    if (pendingSave) {
-      pendingSave = false;
-      pushToSupabase();
-    }
-  }
-}
-
-const save = () => {
-  writeLocalDb();
-  clearTimeout(syncTimer);
-  syncTimer = setTimeout(pushToSupabase, 200);
+let db = fs.existsSync(FILE) ? { ...defaults, ...JSON.parse(fs.readFileSync(FILE, 'utf8')) } : defaults;
+const save = () => { const t = FILE + '.tmp'; fs.writeFileSync(t, JSON.stringify(db)); fs.renameSync(t, FILE); };
+db.settings = {
+  ...defaults.settings,
+  ...db.settings,
+  sms: { ...defaults.settings.sms, ...(db.settings.sms || {}) },
+  rates: { ...defaults.settings.rates, ...(db.settings.rates || {}) },
+  exportDefaults: { ...defaults.settings.exportDefaults, ...(db.settings.exportDefaults || {}) },
+  printPrefs: { ...defaults.settings.printPrefs, ...(db.settings.printPrefs || {}) },
+  homeServices: Array.isArray(db.settings.homeServices) && db.settings.homeServices.length ? db.settings.homeServices : defaultServices,
+  padProducts: Array.isArray(db.settings.padProducts) && db.settings.padProducts.length ? db.settings.padProducts : defaultPadProducts
 };
-
-async function initSupabaseSync() {
-  if (!supabase) {
-    console.warn('Supabase env vars missing; using local db.json only.');
-    writeLocalDb();
-    return;
-  }
-  try {
-    const { data: row, error } = await supabase
-      .from(SB_TABLE)
-      .select('data')
-      .eq('id', SB_ROW_ID)
-      .maybeSingle();
-
-    if (error) {
-      console.error('Supabase load error:', error.message);
-      writeLocalDb();
-      return;
-    }
-
-    if (row && row.data && typeof row.data === 'object') {
-      db = normalizeDb(row.data);
-      writeLocalDb();
-      console.log('Loaded database from Supabase csd_data');
-    } else {
-      db = normalizeDb(db);
-      writeLocalDb();
-      await pushToSupabase();
-      console.log('Initialized Supabase csd_data with current db');
-    }
-  } catch (err) {
-    console.error('Supabase init error:', err.message);
-    writeLocalDb();
-  }
+if (!Array.isArray(db.padTemplates)) db.padTemplates = [];
+if (!db.salaries || typeof db.salaries !== 'object') db.salaries = {};
+if (Object.keys(db.salaries).length === 0) {
+  const seedNov = [
+    { empId: '03580', name: 'SWO Md Azizul Haque (Retd)', position: 'Sr Executive', days: 30, basic: 20500, houseRent: '', mobile: 600, edn: 700, conveyance: 700, medical: 700, utility: 550, experties: 0, deduction: 0, doDays: 0, otherDoDays: 0, arear: '' },
+    { empId: '03581', name: 'Sgt Md Ayub Hossain (Retd)', position: 'Executive', days: 30, basic: 18000, houseRent: '', mobile: 600, edn: 700, conveyance: 600, medical: 600, utility: 500, experties: 0, deduction: 0, doDays: 2, otherDoDays: 0, arear: '' },
+    { empId: '03582', name: 'Sgt Md Shohab Ali (Retd)', position: 'Executive', days: 30, basic: 17500, houseRent: '', mobile: 500, edn: 600, conveyance: 600, medical: 600, utility: 450, experties: 0, deduction: 0, doDays: 2, otherDoDays: 0, arear: 1166.66 },
+    { empId: '03583', name: 'Sgt Md Abdur Rahman (Retd)', position: 'Executive', days: 30, basic: 17500, houseRent: '', mobile: 500, edn: 600, conveyance: 600, medical: 600, utility: 450, experties: 0, deduction: 0, doDays: 7, otherDoDays: 0, arear: 4183 },
+    { empId: '03584', name: 'Md Rabin Mia', position: 'Nozzleman', days: 30, basic: 12600, houseRent: '', mobile: 500, edn: 600, conveyance: 400, medical: 350, utility: 250, experties: 0, deduction: 0, doDays: 5, otherDoDays: 0, arear: '' },
+    { empId: '03585', name: 'Md Shafiqul Islam', position: 'Nozzleman', days: 30, basic: 12600, houseRent: '', mobile: 500, edn: 600, conveyance: 400, medical: 350, utility: 250, experties: 0, deduction: 1400, doDays: 6, otherDoDays: 0, arear: '' },
+    { empId: '-', name: 'Md Parvez Mia', position: 'Nozzleman', days: 30, basic: 12600, houseRent: '', mobile: 500, edn: 600, conveyance: 400, medical: 350, utility: 250, experties: 0, deduction: 0, doDays: 2, otherDoDays: 0, arear: '' },
+    { empId: '03586', name: 'Ayub Ali', position: 'Nozzleman', days: 30, basic: 12600, houseRent: '', mobile: 500, edn: 600, conveyance: 400, medical: 350, utility: 250, experties: 0, deduction: 1400, doDays: 4, otherDoDays: 0, arear: '' },
+    { empId: '03587', name: 'Arman Sheikh', position: 'Nozzleman', days: 30, basic: 12600, houseRent: '', mobile: 500, edn: 600, conveyance: 400, medical: 350, utility: 250, experties: 0, deduction: 0, doDays: 5, otherDoDays: 0, arear: '' },
+    { empId: '03588', name: 'Md Siddiqur Rahman', position: 'Nozzleman', days: 30, basic: 12600, houseRent: '', mobile: 500, edn: 600, conveyance: 400, medical: 350, utility: 250, experties: 0, deduction: 0, doDays: 5, otherDoDays: 0, arear: '' },
+    { empId: '03590', name: 'Md Abu Nayeem', position: 'Nozzleman', days: 30, basic: 12600, houseRent: '', mobile: 500, edn: 600, conveyance: 400, medical: 350, utility: 250, experties: 0, deduction: 0, doDays: 6, otherDoDays: 0, arear: '' },
+    { empId: '03591', name: 'Md Shohagh Islam', position: 'Nozzleman', days: 30, basic: 12300, houseRent: '', mobile: 500, edn: 600, conveyance: 400, medical: 350, utility: 200, experties: 0, deduction: 0, doDays: 4, otherDoDays: 0, arear: 1680 },
+    { empId: '03592', name: 'Md Samiul Islam', position: 'Nozzleman', days: 30, basic: 12300, houseRent: '', mobile: 500, edn: 600, conveyance: 400, medical: 350, utility: 200, experties: 0, deduction: 0, doDays: 4, otherDoDays: 0, arear: 1680 },
+    { empId: '03605', name: 'Abdullah Afridi Junayed', position: 'Nozzleman', days: 30, basic: 12300, houseRent: '', mobile: 500, edn: 600, conveyance: 400, medical: 350, utility: 200, experties: 0, deduction: 0, doDays: 1, otherDoDays: 0, arear: '' },
+    { empId: '03589', name: 'Raju Ahmed', position: 'CSA (Office Asst)', days: 30, basic: 12600, houseRent: '', mobile: 500, edn: 600, conveyance: 400, medical: 350, utility: 250, experties: 0, deduction: 0, doDays: 3, otherDoDays: 0, arear: '' },
+    { empId: '-', name: 'Md Shipon', position: 'Support Staff', days: 30, basic: 10200, houseRent: '', mobile: 450, edn: 450, conveyance: 300, medical: 300, utility: 200, experties: 0, deduction: 0, doDays: 0, otherDoDays: 0, arear: '' }
+  ];
+  const defaultSigs = ['Account', 'Manager', 'Audit', 'Head of Filling Station', 'CFO', 'DMD', 'MD'];
+  db.salaries['2026-11'] = { title: 'Salary Sheet for Contractual Basis Manpower', note: "Note: Ser No-9 One day's Salary has been deducted due to negligence of duty.", houseRentPct: 50, rows: seedNov, signers: defaultSigs };
 }
+db.users.forEach(u => { delete u.rawPassword; });
 
 const SECRET_FILE = path.join(DATA, 'secret.key');
 let SECRET = process.env.JWT_SECRET;
@@ -206,7 +117,7 @@ if (!SECRET) {
   else { SECRET = db.secret || crypto.randomBytes(32).toString('hex'); fs.writeFileSync(SECRET_FILE, SECRET, { mode: 0o600 }); }
 }
 delete db.secret;
-writeLocalDb();
+save();
 
 const app = express();
 app.use(express.json({ limit: '15mb' }));
@@ -217,7 +128,28 @@ const UP = path.join(DATA, 'uploads'); fs.mkdirSync(UP, { recursive: true });
 app.use('/uploads', express.static(UP, { setHeaders: r => r.setHeader('X-Content-Type-Options', 'nosniff') }));
 
 const sign = u => jwt.sign({ id: u.id }, SECRET, { expiresIn: '14d' });
-const pub = u => ({ customerId: u.customerId || '', id: u.id, name: u.name, username: u.username, post: u.post, rank: u.rank, email: u.email, role: u.role, approved: u.approved, staffCode: u.staffCode || '', mustChange: !!u.mustChange });
+const resolveUserPhoto = u => {
+  if (!u) return '';
+  if (u.photo) return u.photo;
+  const list = Array.isArray(db.staff) ? db.staff : [];
+  const sc = String(u.staffCode || '').trim().toLowerCase();
+  if (sc) {
+    const byCode = list.find(s => String(s.code || '').trim().toLowerCase() === sc);
+    if (byCode && byCode.photo) return byCode.photo;
+  }
+  const em = String(u.email || '').trim().toLowerCase();
+  if (em) {
+    const byEmail = list.find(s => String(s.email || '').trim().toLowerCase() === em);
+    if (byEmail && byEmail.photo) return byEmail.photo;
+  }
+  const nm = String(u.name || '').trim().toLowerCase();
+  if (nm) {
+    const byName = list.find(s => String(s.name || '').trim().toLowerCase() === nm);
+    if (byName && byName.photo) return byName.photo;
+  }
+  return '';
+};
+const pub = u => ({ customerId: u.customerId || '', id: u.id, name: u.name, username: u.username, post: u.post, rank: u.rank, email: u.email, role: u.role, approved: u.approved, staffCode: u.staffCode || '', photo: resolveUserPhoto(u), mustChange: !!u.mustChange });
 
 // ---------- ROLES & AUTH (Moved up to prevent initialization errors) ----------
 const ADMINS = ['admin'];
@@ -228,8 +160,8 @@ const auth = (req, res, next) => {
   let u;
   try { const { id } = jwt.verify((req.headers.authorization || '').slice(7), SECRET); u = db.users.find(x => x.id === id); if (!u || !u.approved) throw 0; }
   catch (e) { return res.status(401).json({ error: 'Login required' }); }
-  if (u.role === 'customer' && !/^\/api\/(me|my|public)/.test(req.path)) return res.status(403).json({ error: 'এই অংশে প্রবেশের অনুমতি নেই' });
-  if (req.method !== 'GET' && !WRITERS.includes(u.role) && !/^\/api\/(export|my)/.test(req.path)) return res.status(403).json({ error: 'আপনার শুধু দেখার অনুমতি আছে (Edit করা যাবে না)' });
+  if (u.role === 'customer' && !/^\/api\/(me|my|public|profile)/.test(req.path)) return res.status(403).json({ error: 'এই অংশে প্রবেশের অনুমতি নেই' });
+  if (req.method !== 'GET' && !WRITERS.includes(u.role) && !/^\/api\/(export|my|profile|upload)/.test(req.path)) return res.status(403).json({ error: 'আপনার শুধু দেখার অনুমতি আছে (Edit করা যাবে না)' });
   if (u.mustChange && !/^\/api\/(me|change-password)$/.test(req.path)) return res.status(403).json({ error: 'PASSWORD_CHANGE_REQUIRED', message: 'প্রথমে নতুন পাসওয়ার্ড সেট করুন' });
   if (u.role === 'accountant' && req.method !== 'GET' && /^\/api\/(staff|users|settings|admin|upload|pad-templates)/.test(req.path)) return res.status(403).json({ error: 'Accountant এই অংশে পরিবর্তন করতে পারবেন না' });
   req.user = u; next();
@@ -249,7 +181,7 @@ app.post('/api/admin/verify', auth, admin, (req, res) => {
 
 app.post('/api/admin/create-user', auth, admin, (req, res) => {
   const { name, username, email, password, role, approved, staffCode } = req.body || {};
-  if (!name || !username || !email || !password) return res.status(400).json({ error: 'সব প্রয়োজনীয় ঘর পূরণ করুন' });
+  if (!name || !username || !email || !password) return res.status(400).json({ error: 'সব প্রয়োজনীয় ঘর পূরণ করুন' });
   const un = String(username).trim().toLowerCase();
   const em = String(email).trim().toLowerCase();
   if (db.users.some(x => x.username === un || x.email === em)) return res.status(400).json({ error: 'Username বা Email ইতিমধ্যেই নিবন্ধিত' });
@@ -377,41 +309,294 @@ app.delete('/api/staff/:id', auth, admin, (req, res) => {
 });
 
 // ---------- uploads (logo, backgrounds, photos, signatures, Word files) ----------
-const SB_BUCKET = process.env.SUPABASE_BUCKET || 'csd-uploads';
 const MIME = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/gif': 'gif', 'image/svg+xml': 'svg', 'image/x-icon': 'ico', 'application/pdf': 'pdf', 'application/msword': 'doc', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx' };
-app.post('/api/upload', auth, async (req, res) => {
-  const m = /^data:([\w\/+.-]+);base64,([A-Za-z0-9+\/=\s]+)$/.exec((req.body || {}).data || '');
+app.post('/api/upload', auth, (req, res) => {
+  const m = /^data:([\w\/+.\-]+);base64,([A-Za-z0-9+\/=\s]+)$/.exec((req.body || {}).data || '');
   if (!m || !MIME[m[1]]) return res.status(400).json({ error: 'Unsupported file type' });
-  const mimeType = m[1];
-  const buf = Buffer.from(m[2], 'base64');
-  if (buf.length > 10 * 1024 * 1024) return res.status(400).json({ error: 'File too large (max 10MB)' });
-  const name = crypto.randomUUID() + '.' + MIME[mimeType];
+  const buf = Buffer.from(m[2], 'base64'); if (buf.length > 10 * 1024 * 1024) return res.status(400).json({ error: 'File too large (max 10MB)' });
+  const name = crypto.randomUUID() + '.' + MIME[m[1]]; fs.writeFileSync(path.join(UP, name), buf);
+  res.json({ url: '/uploads/' + name });
+});
 
-  if (supabase) {
-    try {
-      const { error } = await supabase.storage
-        .from(SB_BUCKET)
-        .upload(name, buf, { contentType: mimeType, upsert: true });
-      if (!error) {
-        const { data: pubData } = supabase.storage.from(SB_BUCKET).getPublicUrl(name);
-        if (pubData && pubData.publicUrl) {
-          return res.json({ url: pubData.publicUrl });
-        }
-      } else {
-        console.error('Supabase storage upload error:', error.message);
+// ---------- Excel / CSV Template Parser -> Dynamic Software Module ----------
+function xlColLetterTo1Based(l) {
+  let idx = 0;
+  const s = String(l || '').toUpperCase();
+  for (let i = 0; i < s.length; i++) idx = idx * 26 + (s.charCodeAt(i) - 64);
+  return idx;
+}
+function xlParseCsv(text) {
+  const rows = [];
+  let row = [], cur = '', inQ = false;
+  const clean = String(text || '').replace(/^\uFEFF/, '');
+  for (let i = 0; i < clean.length; i++) {
+    const ch = clean[i];
+    if (inQ) {
+      if (ch === '"' && clean[i + 1] === '"') { cur += '"'; i++; }
+      else if (ch === '"') inQ = false;
+      else cur += ch;
+    } else if (ch === '"') inQ = true;
+    else if (ch === ',') { row.push(cur); cur = ''; }
+    else if (ch === '\r') { if (clean[i + 1] === '\n') i++; row.push(cur); rows.push(row); row = []; cur = ''; }
+    else if (ch === '\n') { row.push(cur); rows.push(row); row = []; cur = ''; }
+    else cur += ch;
+  }
+  if (cur.length || row.length) { row.push(cur); rows.push(row); }
+  return rows.slice(0, 1050).map(r => r.slice(0, 50).map(v => {
+    const s = String(v ?? '').trim();
+    if (!s) return { val: '', formula: '', isDate: false };
+    if (s.startsWith('=')) return { val: '', formula: s.slice(1), isDate: false };
+    if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return { val: s, formula: '', isDate: true };
+    const noComma = s.replace(/,/g, '');
+    if (/^-?\d+(\.\d+)?$/.test(noComma)) return { val: Number(noComma), formula: '', isDate: false };
+    return { val: s, formula: '', isDate: false };
+  }));
+}
+function xlReadCell(cell) {
+  if (!cell) return { val: '', formula: '', isDate: false };
+  const raw = cell.value;
+  let formula = '';
+  try { if (cell.formula) formula = String(cell.formula); } catch { }
+  let v = raw;
+  if (raw && typeof raw === 'object' && !(raw instanceof Date)) {
+    if (raw.formula) formula = formula || String(raw.formula);
+    if (Array.isArray(raw.richText)) v = raw.richText.map(p => p.text || '').join('');
+    else if (raw.result !== undefined) v = raw.result;
+    else if (raw.text !== undefined) v = raw.text;
+    else if (raw.error) v = '';
+  }
+  if (v && typeof v === 'object' && v.error) v = '';
+  if (v instanceof Date) {
+    const iso = `${v.getUTCFullYear()}-${String(v.getUTCMonth() + 1).padStart(2, '0')}-${String(v.getUTCDate()).padStart(2, '0')}`;
+    return { val: iso, formula, isDate: true };
+  }
+  if (typeof v === 'number') return { val: Number.isFinite(v) ? v : 0, formula, isDate: false };
+  if (typeof v === 'boolean') return { val: v ? 'Yes' : 'No', formula, isDate: false };
+  const str = String(v ?? '').trim();
+  const fmtStr = String(cell.numFmt || '');
+  const looksDateStr = /^\d{4}-\d{2}-\d{2}$/.test(str);
+  return { val: str, formula, isDate: looksDateStr || (/[dy].*[my]/i.test(fmtStr) && !!str) };
+}
+function xlAnalyzeGrid(sheetName, grid, fallbackTitle, headerRowOverride) {
+  const maxR = Math.min(grid.length, 1050);
+  const maxC = grid.reduce((m, r) => Math.max(m, r.length), 0);
+  const get = (r, c) => (grid[r - 1] && grid[r - 1][c - 1]) ? grid[r - 1][c - 1] : { val: '', formula: '', isDate: false };
+  const nonEmptyCount = r => {
+    let cnt = 0;
+    for (let c = 1; c <= maxC; c++) if (get(r, c).val !== '' || get(r, c).formula) cnt++;
+    return cnt;
+  };
+
+  let headerRow = Number(headerRowOverride);
+  if (!Number.isInteger(headerRow) || headerRow < 1 || headerRow > maxR) {
+    let bestRow = 1, bestScore = -1;
+    const scanMax = Math.min(15, maxR);
+    for (let r = 1; r <= scanMax; r++) {
+      let txtCnt = 0, numCnt = 0, nonEmp = 0;
+      for (let c = 1; c <= maxC; c++) {
+        const cell = get(r, c);
+        if (cell.val === '' && !cell.formula) continue;
+        nonEmp++;
+        if (typeof cell.val === 'number') numCnt++;
+        else if (!cell.isDate) txtCnt++;
       }
-    } catch (err) {
-      console.error('Supabase storage unexpected error:', err.message);
+      if (nonEmp < 2) continue;
+      const belowNonEmp = r < maxR ? nonEmptyCount(r + 1) : 0;
+      const score = txtCnt * 4 + nonEmp + (belowNonEmp >= 2 ? 3 : 0) - numCnt * 2;
+      if (score > bestScore) { bestScore = score; bestRow = r; }
+    }
+    headerRow = bestRow;
+  }
+
+  let suggestedTitle = String(sheetName || '').trim();
+  if (!suggestedTitle || /^sheet\d+$/i.test(suggestedTitle)) {
+    suggestedTitle = fallbackTitle || suggestedTitle || 'Custom Excel Sheet';
+    for (let r = 1; r < headerRow; r++) {
+      const texts = [];
+      for (let c = 1; c <= maxC; c++) { const v = String(get(r, c).val || '').trim(); if (v && !texts.includes(v)) texts.push(v); }
+      if (texts.length === 1 && texts[0].length >= 3 && texts[0].length <= 80 && !/company|csd/i.test(texts[0])) {
+        suggestedTitle = texts[0];
+        break;
+      }
     }
   }
 
-  fs.writeFileSync(path.join(UP, name), buf);
-  res.json({ url: '/uploads/' + name });
+  const colIdxs = [];
+  for (let c = 1; c <= maxC; c++) {
+    const h = get(headerRow, c);
+    let hasData = h.val !== '' || !!h.formula;
+    if (!hasData) {
+      for (let r = headerRow + 1; r <= Math.min(maxR, headerRow + 30); r++) {
+        const d = get(r, c);
+        if (d.val !== '' || d.formula) { hasData = true; break; }
+      }
+    }
+    if (hasData) colIdxs.push(c);
+  }
+
+  const excelColToOutCol = new Map();
+  colIdxs.forEach((excC, idx) => excelColToOutCol.set(excC, idx));
+
+  const mapFormula = (rawF, srcRowNum) => {
+    let expr = String(rawF || '').replace(/^\s*=/, '').replace(/\$/g, '').trim();
+    if (!expr) return '';
+    expr = expr.replace(/\b([A-Z]{1,2})(\d+)\b/gi, (m, colL) => {
+      const up = colL.toUpperCase();
+      if (['SUM', 'AVERAGE', 'ABS', 'ROUND', 'MAX', 'MIN', 'IF', 'AND', 'OR'].includes(up)) return m;
+      const outIdx = excelColToOutCol.get(xlColLetterTo1Based(up));
+      return outIdx !== undefined ? Calc.colIndexToLetter(outIdx + 1) : up;
+    });
+    return expr;
+  };
+
+  const dataRawRows = [];
+  const totalSummaryCols = new Set();
+  let ignoredSummaryRows = 0;
+  for (let r = headerRow + 1; r <= maxR && dataRawRows.length < 1000; r++) {
+    const cells = colIdxs.map(c => get(r, c));
+    if (cells.every(x => x.val === '' && !x.formula)) continue;
+    const firstTexts = cells.slice(0, 2).map(x => String(x.val || '').trim());
+    const hasTotalLabel = firstTexts.some(t => /^(total|grand\s*total|sub[\s-]*total|net\s*total|avg|average|মোট|সর্বমোট)\b/i.test(t));
+    const hasVerticalSum = cells.some(x => {
+      const m = /\b(SUM|AVERAGE)\s*\(\s*[A-Z]{1,2}(\d+)\s*:\s*[A-Z]{1,2}(\d+)\s*\)/i.exec(x.formula);
+      return m && m[2] !== m[3];
+    });
+    if (hasTotalLabel || hasVerticalSum) {
+      ignoredSummaryRows++;
+      cells.forEach((x, idx) => {
+        if (x.formula && /\b(SUM|AVERAGE)\b/i.test(x.formula)) totalSummaryCols.add(idx);
+      });
+      continue;
+    }
+    dataRawRows.push({ r, cells });
+  }
+
+  const usedKeys = new Set();
+  const columns = colIdxs.map((excC, idx) => {
+    let rawTitle = String(get(headerRow, excC).val || '').trim();
+    if (!rawTitle && headerRow > 1) rawTitle = String(get(headerRow - 1, excC).val || '').trim();
+    const title = rawTitle || `Column ${Calc.colIndexToLetter(idx + 1)}`;
+    let baseKey = 'c' + idx + '_' + title.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 12);
+    if (!baseKey || usedKeys.has(baseKey)) baseKey = `col_${idx}_${Calc.colIndexToLetter(idx + 1).toLowerCase()}`;
+    usedKeys.add(baseKey);
+
+    let formulaCnt = 0, dateCnt = 0, numCnt = 0, txtCnt = 0, sampleFormula = '';
+    dataRawRows.forEach(rw => {
+      const cell = rw.cells[idx];
+      if (cell.formula) { formulaCnt++; if (!sampleFormula) sampleFormula = mapFormula(cell.formula, rw.r); }
+      else if (cell.val !== '') {
+        if (cell.isDate) dateCnt++;
+        else if (typeof cell.val === 'number') numCnt++;
+        else txtCnt++;
+      }
+    });
+
+    let type = 'text';
+    if (formulaCnt > 0 && sampleFormula) type = 'formula';
+    else if (dateCnt > 0 && txtCnt === 0 && numCnt === 0) type = 'date';
+    else if (numCnt > 0 && txtCnt === 0) type = 'number';
+    else if (/date|তারিখ/i.test(title) && numCnt === 0 && txtCnt === 0) type = 'date';
+    else if (/(qty|ltr|rate|price|amount|total|charge|cost|profit|tk|bill|salary|basic|number|count|পরিমাণ|দর|মোট|টাকা)/i.test(title) && txtCnt === 0) type = 'number';
+
+    const shouldTotal = totalSummaryCols.has(idx) || ((type === 'number' || type === 'formula') && !/^(sl|s\/?n|no|id|rate|price|দর|#)$/i.test(title));
+    return { key: baseKey, title, type, formula: type === 'formula' ? sampleFormula : '', total: shouldTotal };
+  });
+
+  const rows = dataRawRows.map(rw => {
+    const obj = {};
+    columns.forEach((col, idx) => {
+      if (col.type === 'formula') return;
+      const cell = rw.cells[idx];
+      if (col.type === 'number') {
+        if (cell.val === '') obj[col.key] = '';
+        else obj[col.key] = typeof cell.val === 'number' ? cell.val : (Number(String(cell.val).replace(/,/g, '')) || 0);
+      } else {
+        obj[col.key] = cell.val ?? '';
+      }
+    });
+    return obj;
+  });
+
+  const rawPreview = [];
+  for (let r = 1; r <= Math.min(12, maxR); r++) {
+    rawPreview.push({
+      rowNum: r,
+      cells: Array.from({ length: Math.min(maxC, 12) }, (_, ci) => {
+        const cell = get(r, ci + 1);
+        return String(cell.formula ? `=${cell.formula}` : (cell.val ?? '')).slice(0, 40);
+      })
+    });
+  }
+
+  return { sheetName, suggestedTitle, headerRow, maxRows: maxR, colCount: columns.length, columns, rows, ignoredSummaryRows, rawPreview };
+}
+
+app.post('/api/parse-excel-template', auth, async (req, res) => {
+  try {
+    const { filename, base64, headerRowMap } = req.body || {};
+    const safeName = String(filename || 'upload.xlsx');
+    const ext = safeName.split('.').pop().toLowerCase();
+    if (ext === 'xls') return res.status(400).json({ error: 'Legacy .xls format is not supported. Please save the file as .xlsx or .csv in Excel and upload again.' });
+    if (!['xlsx', 'xlsm', 'csv'].includes(ext)) return res.status(400).json({ error: 'Unsupported file type. Please upload an .xlsx, .xlsm, or .csv file.' });
+
+    const b64 = String(base64 || '').replace(/^data:[^;]+;base64,/, '').replace(/\s+/g, '');
+    if (!b64) return res.status(400).json({ error: 'Empty Excel file payload' });
+    const buf = Buffer.from(b64, 'base64');
+    if (!buf.length || buf.length > 10 * 1024 * 1024) return res.status(400).json({ error: 'File must be under 10 MB' });
+
+    const fallbackTitle = safeName.replace(/\.(xlsx|xlsm|csv)$/i, '').replace(/[_-]+/g, ' ').trim() || 'Custom Sheet';
+    const sheets = [];
+
+    if (ext === 'csv') {
+      const grid = xlParseCsv(buf.toString('utf8'));
+      const analyzed = xlAnalyzeGrid(fallbackTitle, grid, fallbackTitle, (headerRowMap || {})[fallbackTitle]);
+      if (analyzed.columns.length) sheets.push(analyzed);
+    } else {
+      const ExcelJS = require('exceljs');
+      const wb = new ExcelJS.Workbook();
+      await wb.xlsx.load(buf);
+      for (const ws of wb.worksheets) {
+        const rCnt = Math.min(ws.rowCount || 0, 1050);
+        const cCnt = Math.min(ws.columnCount || ws.actualColumnCount || 0, 50);
+        if (!rCnt || !cCnt) continue;
+        const grid = [];
+        for (let r = 1; r <= rCnt; r++) {
+          const xlRow = ws.getRow(r);
+          const arr = [];
+          for (let c = 1; c <= cCnt; c++) arr.push(xlReadCell(xlRow.getCell(c)));
+          grid.push(arr);
+        }
+        const analyzed = xlAnalyzeGrid(ws.name, grid, fallbackTitle, (headerRowMap || {})[ws.name]);
+        if (analyzed.columns.length) sheets.push(analyzed);
+      }
+    }
+
+    if (!sheets.length) return res.status(400).json({ error: 'No table columns or data found in this Excel file.' });
+    res.json({ filename: safeName, sheets });
+  } catch (e) {
+    console.error('parse-excel-template error:', e);
+    res.status(400).json({ error: 'Failed to read Excel file. Make sure it is a valid .xlsx or .csv file.' });
+  }
 });
 
 // ---------- public (Home page + Login branding) ----------
 app.get('/api/public', (q, r) => {
   const s = db.settings;
+  const publicStaff = [...(db.staff || [])]
+    .sort((a, b) => (Number(a.order) || 9999) - (Number(b.order) || 9999))
+    .map(x => ({
+      id: x.id,
+      name: x.name || '',
+      nameBn: x.nameBn || '',
+      designation: x.designation || '',
+      designationBn: x.designationBn || '',
+      phone: x.phone || '',
+      email: x.email || '',
+      address: x.address || '',
+      photo: x.photo || '',
+      order: x.order || 0,
+      extra: Array.isArray(x.extra) ? x.extra : []
+    }));
   r.json({
     company: s.company, parentOrg: s.parentOrg, parentSub: s.parentSub, title: s.title, developer: s.developer, domain: s.domain,
     email: s.email, phone: s.phone, managerPhone: s.managerPhone, address: s.address,
@@ -419,6 +604,8 @@ app.get('/api/public', (q, r) => {
     mapUrl: s.mapUrl, facebookUrl: s.facebookUrl, instagramUrl: s.instagramUrl, linkedinUrl: s.linkedinUrl,
     heroTitle: s.heroTitle, heroTitleBn: s.heroTitleBn, heroSubtitle: s.heroSubtitle, heroSubtitleBn: s.heroSubtitleBn,
     aboutText: s.aboutText, aboutTextBn: s.aboutTextBn, openHours: s.openHours, showRatesOnHome: s.showRatesOnHome,
+    showStaffOnHome: s.showStaffOnHome !== false, homeStaffTitle: s.homeStaffTitle || '', homeStaffTitleBn: s.homeStaffTitleBn || '',
+    staff: publicStaff,
     rates: s.showRatesOnHome ? { octSell: s.rates?.octSell, dslSell: s.rates?.dslSell } : null,
     logo: s.logo, parentLogo: s.parentLogo, favicon: s.favicon, loginBg: s.loginBg, heroBg: s.heroBg,
     homeServices: (s.homeServices || []).filter(x => x.active !== false),
@@ -449,6 +636,13 @@ app.post('/api/login', (req, res) => {
   res.json({ token: sign(u), user: pub(u) });
 });
 app.get('/api/me', auth, (req, res) => res.json(pub(req.user)));
+app.post('/api/profile/photo', auth, (req, res) => {
+  const photo = String((req.body || {}).photo || '').trim();
+  if (photo && !photo.startsWith('/uploads/') && !/^data:image\//.test(photo)) return res.status(400).json({ error: 'Invalid photo format' });
+  req.user.photo = photo;
+  save();
+  res.json(pub(req.user));
+});
 app.post('/api/change-password', auth, (req, res) => {
   const { oldPassword, newPassword } = req.body || {};
   if (!oldPassword || !newPassword || String(newPassword).length < 6) return res.status(400).json({ error: 'নতুন পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে' });
@@ -513,6 +707,69 @@ app.get('/api/download-zip', auth, admin, (req, res) => {
   ar.on('error', e => { if (!res.headersSent) res.status(500).json({ error: e.message }); else res.end(); });
   ar.pipe(res);
   ar.glob('**/*', { cwd: __dirname, ignore: ['node_modules/**', '.git/**', '.aistudio/**', 'public/assets/aistudio/**', 'dist/**', '*.tmp', 'data/*.tmp'], dot: true });
+  ar.finalize();
+});
+// Code-only update ZIP for GitHub -> Render (excludes data/, secret.key, node_modules/)
+app.get('/api/download-update-zip', auth, admin, (req, res) => {
+  const archMod = require('archiver');
+  const opts = { zlib: { level: 6 } };
+  const ar = typeof archMod === 'function' ? archMod('zip', opts) : new archMod.ZipArchive(opts);
+  res.attachment(`csd-fs-github-update-${dateStamp()}.zip`);
+  ar.on('error', e => { if (!res.headersSent) res.status(500).json({ error: e.message }); else res.end(); });
+  ar.pipe(res);
+
+  const codeFiles = [
+    'xlsx.js',
+    'server.js',
+    'public/index.html',
+    'public/app.js',
+    'public/calc.js',
+    'public/features.js',
+    'public/i18n.js',
+    'public/print-preview.js',
+    'public/style.css'
+  ];
+  codeFiles.forEach(rel => {
+    const abs = path.join(__dirname, rel);
+    if (fs.existsSync(abs)) ar.file(abs, { name: rel });
+  });
+
+  try {
+    const srvSrc = fs.readFileSync(path.join(__dirname, 'server.js'), 'utf8');
+    const sIdx = srvSrc.indexOf('// ---------- Excel / CSV Template Parser');
+    const eIdx = srvSrc.indexOf('// ---------- public (Home page');
+    if (sIdx >= 0 && eIdx > sIdx) {
+      const snippet = '// Paste this block into your GitHub server.js right after /api/upload (keep your existing Supabase & auth code intact!)\n\n' + srvSrc.slice(sIdx, eIdx);
+      ar.append(snippet, { name: 'server-excel-route-ONLY.js' });
+    }
+  } catch { }
+
+  const guide = [
+    'CSD Filling Station — GitHub + Render + Supabase Update Guide',
+    '==============================================================',
+    '',
+    '1) Safe Drop-In Files (Replace directly in your GitHub repo — NO Supabase code inside):',
+    '   - public/app.js      (Purchase auto-increment & SL copy, Menubar custom software routing, Settings +Add Excel tab)',
+    '   - public/calc.js     (GP Note Particular + ABS/Parentheses fix, Stock Original Balance fix, Excel formula evaluator)',
+    '   - public/features.js (+Add Excel UI, Excel row importer, Placement POL State/Menubar selector)',
+    '   - public/i18n.js     (+Add Excel UI labels)',
+    '   - public/style.css   (Dropzone styles)',
+    '   - xlsx.js            (GP Note Particular + ABS Excel export, Custom sheet formulas)',
+    '',
+    '2) Backend File (server.js) — CAREFUL WITH SUPABASE:',
+    '   - If your GitHub server.js has custom Supabase code inside it, DO NOT overwrite your server.js!',
+    '     Instead, open "server-excel-route-ONLY.js" from this ZIP and paste that code into your GitHub server.js',
+    '     right after the /api/upload route (above /api/public).',
+    '   - If your GitHub server.js does NOT have custom Supabase code (uses JSON/same server.js),',
+    '     you can directly replace server.js with the one in this ZIP.',
+    '',
+    '3) Supabase & Render:',
+    '   - Supabase: NO database schema/table change needed! Custom modules save inside settings (customSheets) and month JSON (customSheets).',
+    '   - GitHub -> Render: Commit & push these updated files to your GitHub branch; Render will auto-build and redeploy automatically.',
+    '   - Note: Do NOT push data/db.json or data/secret.key to public GitHub.',
+    ''
+  ].join('\n');
+  ar.append(guide, { name: 'UPDATE_GUIDE.txt' });
   ar.finalize();
 });
 // Daily data for one date (sales, purchases, letters) as JSON
@@ -967,8 +1224,7 @@ app.post('/api/letter-pdf', auth, (req, res) => {
     if (L.to) { doc.setFont('helvetica', 'bold'); doc.text(`To: ${L.to}`, margin, y); y += 5; doc.setFont('helvetica', 'normal'); }
     if (L.post) { doc.text(String(L.post), margin, y); y += 5; }
     if (L.subject) { doc.setFont('helvetica', 'bold'); const sl = doc.splitTextToSize(`Subject: ${L.subject}`, maxW); doc.text(sl, margin, y); y += sl.length * 5 + 3; doc.setFont('helvetica', 'normal'); }
-    const body = String(L.body || '').replace(/
-/g, '');
+    const body = String(L.body || '').replace(/\r/g, '');
     if (body) {
       const bl = doc.splitTextToSize(body, maxW);
       for (const line of bl) {
@@ -994,7 +1250,7 @@ app.post('/api/letter-pdf', auth, (req, res) => {
 
 const printCache = new Map();
 const PRINT_STYLE = `@page{size:__SIZE__ __ORIENT__;margin:__MARGIN__}body{font-family:system-ui,-apple-system,"Noto Sans Bengali",sans-serif;margin:0;padding:0;color:#000;background:#e2e8f0}.ps{page-break-after:always}.ps:last-child{page-break-after:auto}.ps h2{font-size:15px;margin:0 0 8px;text-align:center}.ps .ph1{display:flex;flex-direction:column;gap:3px;align-items:center;justify-content:center;text-align:center;margin-bottom:6px}.ps .ph1 img{height:42px}table{width:100%;border-collapse:collapse;font-size:9.5px}th,td{padding:3px 4px;border:1px solid #444}th{background:#d9e2f3;text-align:center}tr.tot td{font-weight:800;background:#e2efda}tr.bs-sec td{font-weight:700;background:#f2f4f8}tr.gap-row td{border-left:none!important;border-right:none!important;height:10px;background:#fff!important}.g-fs{background:#ddebf7!important}.g-ps{background:#e2efda!important}.sub-k th{background:#f2f4f8;font-size:8.5px;font-weight:700}.gp-note-wrap{margin-top:10px}.gp-note-tbl{width:50%!important;margin:0!important}.gp-note-tbl th,.gp-note-tbl thead th{text-align:center!important}.stock-extra-grid{display:flex;gap:24px;justify-content:center;margin-top:12px}.stock-extra-tbl{width:auto!important;min-width:250px;border:1.5px solid #000}.stock-extra-tbl th{background:#f2f4f8}.stock-extra-tbl td:first-child{font-weight:600}.stock-extra-tbl td.n{text-align:right;font-weight:600}.sal-sigs{display:flex;justify-content:space-between;gap:10px;margin-top:36px;padding:0 10px}.sal-sigs div{text-align:center;min-width:85px;border-top:1px solid #000;padding-top:4px;font-size:10px;font-weight:700}@media print{body{padding:0;background:#fff}.no-pr{display:none!important}tr.tot td,th,tr.bs-sec td,.g-fs,.g-ps{-webkit-print-color-adjust:exact;print-color-adjust:exact}}`;
-const safeJson = v => JSON.stringify(v).replace(/</g, '\u003c');
+const safeJson = v => JSON.stringify(v).replace(/</g, '\\u003c');
 const renderPrintPreviewPage = ({ html, orient, size, margin, title, token, lang }) => {
   const css = PRINT_STYLE.replace('__SIZE__', size).replace('__ORIENT__', orient).replace('__MARGIN__', margin);
   const payload = safeJson({ html, defaultOrient: orient, token: token || '', lang: lang === 'bn' ? 'bn' : 'en', initPrefs: db.settings.printPrefs || {} });
@@ -1049,6 +1305,4 @@ app.post('/api/sms/run', auth, admin, async (q, res) => res.json({ sent: await r
 app.use('/api', (q, r) => r.status(404).json({ error: 'Not found' }));
 app.get('*', (q, r) => r.sendFile(path.join(__dirname, 'public', 'index.html')));
 const PORT = process.env.PORT || 3000;
-initSupabaseSync().then(() => {
-  app.listen(PORT, () => console.log(`CSD-FS running → http://localhost:${PORT}`));
-});
+app.listen(PORT, () => console.log(`CSD-FS running → http://localhost:${PORT}`));
