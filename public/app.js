@@ -1,0 +1,2119 @@
+'use strict';
+/* ===== core ===== */
+const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const n = v => Number(v) || 0;
+const fm = v => typeof v === 'number' ? v.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : (v ?? '');
+const fmtInStr = (val, blur) => {
+  const s = String(val ?? '').replace(/,/g, '');
+  if (s === '') return '';
+  if (blur) {
+    const num = Number(s);
+    return Number.isFinite(num) ? num.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '';
+  }
+  const neg = s.startsWith('-') ? '-' : '';
+  const body = (neg ? s.slice(1) : s).replace(/[^0-9.]/g, '');
+  const parts = body.split('.');
+  let intP = parts[0];
+  if (intP.length > 3) intP = intP.slice(0, -3).replace(/\B(?=(\d{2})+(?!\d))/g, ',') + ',' + intP.slice(-3);
+  return neg + intP + (parts.length > 1 ? '.' + parts.slice(1).join('') : '');
+};
+const parseTk = v => { const s = String(v ?? '').replace(/,/g, '').trim(); return s === '' ? '' : (Number(s) || 0); };
+const tkVal = v => v === '' || v === undefined || v === null ? '' : fmtInStr(v, true);
+document.addEventListener('input', e => {
+  const el = e.target;
+  if (!el || !el.matches || !el.matches('[data-tk]')) return;
+  const pos = el.selectionStart || 0;
+  const rawBefore = el.value.slice(0, pos).replace(/,/g, '').length;
+  const formatted = fmtInStr(el.value, false);
+  if (formatted !== el.value) {
+    el.value = formatted;
+    let cnt = 0, np = 0;
+    while (np < formatted.length && cnt < rawBefore) { if (formatted[np] !== ',') cnt++; np++; }
+    try { el.setSelectionRange(np, np); } catch { }
+  }
+}, true);
+document.addEventListener('focusin', e => {
+  const el = e.target;
+  if (!el || !el.matches || !el.matches('[data-tk]')) return;
+  if (el.value.endsWith('.00')) el.value = el.value.slice(0, -3);
+});
+document.addEventListener('focusout', e => {
+  const el = e.target;
+  if (!el || !el.matches || !el.matches('[data-tk]')) return;
+  if (el.value.trim() !== '') el.value = fmtInStr(el.value, true);
+});
+let S = {}, ME = null, lang = localStorage.getItem('csd_lang') || '', theme = localStorage.getItem('csd_theme') || '';
+let VIEW_AS_ROLE = localStorage.getItem('csd_view_as') || 'admin';
+const t = k => { const e = I18N[k]; return e ? e[lang === 'bn' ? 1 : 0] : k; };
+const em = e => (S.showEmojis !== false ? e : '');
+/* Clean line icons (replace cartoon emoji in navigation and hero buttons) */
+const ICON_PATHS = {
+  home: '<path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/>',
+  dashboard: '<rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/>',
+  staff: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
+  purchase: '<path d="M3 22V6a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v16"/><path d="M3 22h12"/><path d="M15 10h2a2 2 0 0 1 2 2v6a2 2 0 0 0 4 0V8l-3-3"/><rect x="7" y="8" width="4" height="4"/>',
+  audit: '<rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="m9 14 2 2 4-4"/>',
+  letter: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M8 13h8M8 17h8M8 9h2"/>',
+  settings: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
+  reports: '<path d="M3 3v18h18"/><path d="M7 15l4-4 3 3 5-6"/>',
+  services: '<path d="M12 2 2 7l10 5 10-5-10-5z"/><path d="m2 17 10 5 10-5"/>',
+  contact: '<path d="M21 10c0 7-9 13-9 13S3 17 3 10a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  phone: '<path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2z"/>',
+  mail: '<rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 6-10 7L2 6"/>',
+  building: '<rect x="4" y="2" width="16" height="20" rx="1"/><path d="M9 22v-4h6v4M8 6h.01M16 6h.01M12 6h.01M8 10h.01M16 10h.01M12 10h.01M8 14h.01M16 14h.01M12 14h.01"/>',
+  map: '<path d="M1 6v16l7-4 8 4 7-4V2l-7 4-8-4-7 4z"/><path d="M8 2v16M16 6v16"/>',
+  salary: '<rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M6 12h.01M18 12h.01"/>'
+};
+const svgIcon = k => `<svg class="ico" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON_PATHS[k] || ''}</svg>`;
+
+const normRole = r => (r === 'admin' ? 'admin' : r === 'accountant' ? 'accountant' : (r === 'moderator' || r === 'staff' || r === 'ithead' || r === 'management' ? 'moderator' : 'view'));
+const currentRole = () => {
+  if (!ME) return 'view';
+  if (ME.role === 'admin') return VIEW_AS_ROLE;
+  return normRole(ME.role);
+};
+const canEdit = () => ME && currentRole() !== 'view';
+const isAdmin = () => ME && currentRole() === 'admin';
+const isModerator = () => ME && (currentRole() === 'moderator' || currentRole() === 'admin');
+const canAccessSettings = () => isAdmin();
+const localDate = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const curYM = () => localDate(new Date()).slice(0, 7), todayStr = () => localDate(new Date());
+const lastDay = ym => new Date(+ym.slice(0, 4), +ym.slice(5, 7), 0).getDate();
+
+let memToken = '';
+const getToken = () => { try { return localStorage.getItem('csd_token') || memToken; } catch { return memToken; } };
+const setToken = tk => { memToken = tk || ''; try { localStorage.setItem('csd_token', memToken); } catch { } };
+const clearToken = () => { memToken = ''; try { localStorage.removeItem('csd_token'); } catch { } };
+
+async function api(p, o = {}) {
+  const h = {}, tk = getToken(); if (tk) h.Authorization = 'Bearer ' + tk;
+  if (o.body !== undefined) { h['Content-Type'] = 'application/json'; o = { ...o, body: JSON.stringify(o.body) }; }
+  const r = await fetch('/api/' + p, { ...o, headers: h }); let j = {}; try { j = await r.json(); } catch (e) { }
+  if (!r.ok) { if (r.status === 401 && tk && p !== 'login') logout(); throw new Error(j.error || r.statusText); }
+  return j;
+}
+function toast(m, err) { const d = document.createElement('div'); d.className = 'toast' + (err ? ' err' : ''); d.textContent = m; $('#toasts').append(d); setTimeout(() => d.remove(), 3200); }
+
+function triggerBlobDownload(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  a.rel = 'noopener';
+  a.style.display = 'none';
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => { a.remove(); URL.revokeObjectURL(url); }, 8000);
+}
+
+function postPrintForm(html, orient = 'portrait', title = 'Document', margin = '5mm') {
+  const f = document.createElement('form');
+  f.method = 'POST'; f.action = '/api/print-view-form'; f.target = '_blank'; f.style.display = 'none';
+  const add = (name, val) => { const inp = document.createElement('input'); inp.type = 'hidden'; inp.name = name; inp.value = val; f.appendChild(inp); };
+  add('token', getToken()); add('html', html); add('orient', orient); add('size', 'A4'); add('margin', margin); add('title', title); add('lang', lang);
+  document.body.appendChild(f); f.submit(); f.remove();
+}
+function openSheetPrint(html, orient = 'landscape', title = 'Document') {
+  const inFrame = (() => { try { return window.self !== window.top; } catch { return true; } })();
+  if (inFrame) {
+    postPrintForm(html, orient, title, '5mm');
+    return;
+  }
+  closeModal();
+  const pa = $('#printArea');
+  if (!pa || !window.PrintStudio) return printHtml(html, orient, '5mm');
+  pa.classList.add('pp-active');
+  window.__PP_PAGE_STYLE__ = $('#pageStyle');
+  PrintStudio.mount(pa, {
+    html,
+    defaultOrient: orient,
+    token: getToken(),
+    lang,
+    initPrefs: (S && S.printPrefs) || {},
+    isOverlay: true,
+    onCancel: () => { pa.classList.remove('pp-active'); pa.innerHTML = ''; }
+  });
+}
+
+function uiConfirm(msg) {
+  return new Promise(resolve => {
+    const m = modal(`<div class="mh"><h3>${lang === 'bn' ? 'নিশ্চিত করুন' : 'Confirm'}</h3><button class="btn sm" id="cfX">✕</button></div>
+      <p style="margin:6px 0 16px;font-size:14px">${esc(msg)}</p>
+      <div class="row" style="justify-content:flex-end;gap:8px"><button class="btn" id="cfNo">${t('cancel')}</button><button class="btn danger" id="cfYes">${t('del') || 'OK'}</button></div>`);
+    const done = val => { closeModal(); resolve(val); };
+    $('#cfX', m).onclick = $('#cfNo', m).onclick = () => done(false);
+    $('#cfYes', m).onclick = () => done(true);
+  });
+}
+
+async function downloadFile(url, fallbackName) {
+  toast(t('downloading') || 'Downloading...');
+  const r = await fetch(url, { headers: { Authorization: 'Bearer ' + getToken() } });
+  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'Download failed');
+  const cd = r.headers.get('Content-Disposition') || '', m = /filename="?([^";]+)"?/.exec(cd);
+  const b = await r.blob();
+  triggerBlobDownload(b, m ? m[1] : fallbackName);
+  toast(t('saved_ok') || 'Downloaded');
+}
+
+async function downloadPdfFromHtml(elementOrHtml, filename = 'document.pdf') {
+  toast(t('downloading') || 'PDF...');
+  try {
+    if (window.html2pdf) {
+      const opt = {
+        margin: [6, 6, 6, 6],
+        filename: filename.endsWith('.pdf') ? filename : filename + '.pdf',
+        image: { type: 'jpeg', quality: 0.98 },
+        html2canvas: { scale: 2, useCORS: true, logging: false },
+        jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' }
+      };
+      let el = elementOrHtml;
+      let isTemp = false;
+      if (typeof elementOrHtml === 'string') {
+        el = document.createElement('div');
+        el.innerHTML = elementOrHtml;
+        el.style.padding = '10px';
+        el.style.background = '#fff';
+        document.body.appendChild(el);
+        isTemp = true;
+      }
+      await html2pdf().set(opt).from(el).save();
+      if (isTemp) el.remove();
+      toast(t('saved_ok'));
+      return;
+    }
+  } catch (e) {
+    console.warn('html2pdf error fallback:', e);
+  }
+  const htmlStr = typeof elementOrHtml === 'string' ? elementOrHtml : elementOrHtml.outerHTML;
+  const f = document.createElement('form');
+  f.method = 'POST'; f.action = '/api/print-view-form'; f.target = '_blank'; f.style.display = 'none';
+  const add = (name, val) => { const inp = document.createElement('input'); inp.type = 'hidden'; inp.name = name; inp.value = val; f.appendChild(inp); };
+  add('token', getToken()); add('html', htmlStr); add('orient', 'portrait'); add('size', 'A4'); add('margin', '8mm');
+  add('title', filename);
+  document.body.appendChild(f); f.submit(); f.remove();
+}
+
+function applyTheme() {
+  const h = document.documentElement; h.dataset.theme = theme || S.theme || 'light'; h.lang = lang === 'bn' ? 'bn' : 'en';
+  if (S.primary) h.style.setProperty('--pri', S.primary); if (S.accent) h.style.setProperty('--acc', S.accent);
+  if (S.sidebar && h.dataset.theme === 'light') h.style.setProperty('--side', S.sidebar); else h.style.removeProperty('--side');
+  document.title = S.title || S.company || 'CSD Filling Station';
+  const fav = $('#favLink'); if (fav && S.favicon) fav.href = S.favicon;
+}
+const setLang = l => { lang = l; localStorage.setItem('csd_lang', l); applyTheme(); render(); };
+const setTheme = m => { theme = m; localStorage.setItem('csd_theme', m); applyTheme(); render(); };
+const logoHtml = (cls = '') => S.logo ? `<img class="logo ${cls}" src="${esc(S.logo)}" alt="logo">` : `<div class="logo-fb ${cls}">${esc((S.company || 'CSD').split(/\s+/).map(w => w[0]).join('').slice(0, 3).toUpperCase())}</div>`;
+const THEME_ICONS = {
+  light: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>`,
+  dark: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>`,
+  white: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M12 3v18"/></svg>`
+};
+const switchers = () => `
+  ${ME && ME.role === 'admin' ? `<select id="viewAsSel" class="btn sm" style="font-weight:600;font-size:12px;padding:4px 8px;max-width:135px;background:var(--hov)" title="${t('view_as')}">
+    <option value="admin" ${VIEW_AS_ROLE === 'admin' ? 'selected' : ''}>${t('view_admin')}</option>
+    <option value="moderator" ${VIEW_AS_ROLE === 'moderator' ? 'selected' : ''}>${t('view_moderator')}</option>
+    <option value="view" ${VIEW_AS_ROLE === 'view' ? 'selected' : ''}>${t('view_viewer')}</option>
+  </select>` : ''}
+  <div class="seg">${['en', 'bn'].map(l => `<button class="${lang === l ? 'on' : ''}" data-lang="${l}">${l === 'en' ? 'EN' : 'বাং'}</button>`).join('')}</div>
+  <div class="seg">${['light', 'dark', 'white'].map(m => `<button class="${(theme || S.theme || 'light') === m ? 'on' : ''}" data-theme="${m}" title="${esc(t(m))}" aria-label="${esc(t(m))}" style="display:inline-flex;align-items:center;justify-content:center;padding:5px 8px">${THEME_ICONS[m]}</button>`).join('')}</div>`;
+
+function bindSwitchers(root) {
+  $$('[data-lang]', root).forEach(b => b.onclick = () => setLang(b.dataset.lang));
+  $$('[data-theme]', root).forEach(b => b.onclick = () => setTheme(b.dataset.theme));
+  const va = $('#viewAsSel', root);
+  if (va) va.onchange = e => { VIEW_AS_ROLE = e.target.value; localStorage.setItem('csd_view_as', VIEW_AS_ROLE); render(); };
+}
+function modal(html, big) { const m = $('#modal'); m.hidden = false; m.innerHTML = `<div class="modal ${big ? 'big' : ''}">${html}</div>`; m.onmousedown = e => { if (e.target === m) closeModal(); }; return m; }
+const closeModal = () => { const m = $('#modal'); m.hidden = true; m.innerHTML = ''; };
+
+// image upload (client-side downscale -> /api/upload -> url)
+function fileToDataUrl(file, max, forcePng) {
+  return new Promise((res, rej) => {
+    const fr = new FileReader(); fr.onerror = () => rej(new Error('Read failed'));
+    fr.onload = () => {
+      if (!/^image\//.test(file.type) || file.type === 'image/gif' || file.type === 'image/svg+xml') return res(fr.result);
+      const im = new Image(); im.onload = () => {
+        const k = Math.min(1, max / Math.max(im.width, im.height)), c = document.createElement('canvas'); c.width = Math.round(im.width * k); c.height = Math.round(im.height * k);
+        c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); res(c.toDataURL(forcePng || file.type === 'image/png' ? 'image/png' : 'image/jpeg', .9));
+      }; im.onerror = () => rej(new Error('Bad image')); im.src = fr.result;
+    }; fr.readAsDataURL(file);
+  });
+}
+const DOC_MIME = { docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', doc: 'application/msword', pdf: 'application/pdf' };
+async function uploadFile(file, max = 1400) { let data = await fileToDataUrl(file, max); if (!/^image\//.test(file.type)) { const mt = DOC_MIME[file.name.split('.').pop().toLowerCase()]; if (mt) data = data.replace(/^data:[^;]*;/, 'data:' + mt + ';'); } return (await api('upload', { method: 'POST', body: { data } })).url; }
+function imgField(label, obj, key, opt = {}) {
+  const id = 'f' + Math.random().toString(36).slice(2, 8); setTimeout(() => {
+    const inp = $('#' + id), box = $('#' + id + 'b'), rm = $('#' + id + 'r'); if (!inp) return;
+    const show = () => { box.style.backgroundImage = obj[key] ? `url("${obj[key]}")` : ''; box.textContent = obj[key] ? '' : t('upload'); };
+    inp.onchange = async () => { if (!inp.files[0]) return; try { obj[key] = await uploadFile(inp.files[0], opt.max || 1400); show(); opt.onchange && opt.onchange(); } catch (e) { toast(e.message, 1); } };
+    rm.onclick = () => { obj[key] = ''; show(); opt.onchange && opt.onchange(); }; show();
+  });
+  return `<div><label>${esc(label)}</label><div class="imgbox" id="${id}b"></div><div class="row mt" style="gap:6px"><input type="file" id="${id}" accept="image/*" class="fit" style="flex:1"><button type="button" class="btn sm fit" id="${id}r">${t('remove_img')}</button></div></div>`;
+}
+
+/* ===== boot / auth ===== */
+async function boot() {
+  try { S = await api('public'); } catch (e) { }
+  if (!lang) lang = S.lang || 'bn';
+  if (getToken()) { try { ME = await api('me'); S = { ...S, ...(await api('settings')) }; } catch (e) { ME = null; } }
+  applyTheme(); render();
+}
+function logout() { clearToken(); ME = null; MD = null; location.hash = '#/home'; render(); }
+
+/* ===== PUBLIC HOME PAGE ===== */
+function renderHome() {
+  const svcs = (S.homeServices || []).filter(x => x.active !== false);
+  const heroTitle = lang === 'bn' && S.heroTitleBn ? S.heroTitleBn : (S.heroTitle || S.company || 'CSD Filling Station');
+  const heroSub = lang === 'bn' && S.heroSubtitleBn ? S.heroSubtitleBn : (S.heroSubtitle || S.parentSub || '');
+  const aboutTxt = lang === 'bn' && S.aboutTextBn ? S.aboutTextBn : (S.aboutText || '');
+  const heroBg = S.heroBg || S.loginBg || '';
+  $('#root').innerHTML = `<div class="pub-wrap">
+    <header class="pub-nav">
+      <a href="#/home" class="pub-brand">${logoHtml()}<div><b>${esc(S.company || 'CSD Filling Station')}</b><small>${esc(S.parentOrg || 'CSD Bangladesh')}</small></div></a>
+      <nav class="pub-links">
+        <a href="#/home">${t('home')}</a>
+        <a href="#sec-services" data-scroll="sec-services">${t('services')}</a>
+        <a href="#sec-contact" data-scroll="sec-contact">${t('contact')}</a>
+      </nav>
+      <div class="pub-actions">
+        ${switchers()}
+        ${ME ? `<a href="#/dashboard" class="btn sm pri">${t('go_dash')}</a><button class="btn sm" id="pubLo">${t('logout')}</button>` : `<a href="#/login" class="btn sm pri">${t('login')}</a>`}
+      </div>
+    </header>
+
+    <section class="pub-hero" style="${heroBg ? `background-image:url('${esc(heroBg)}')` : ''}">
+      <div class="pub-hero-in">
+        <div>
+          <div class="pub-badge">${S.parentLogo ? `<img src="${esc(S.parentLogo)}" style="height:20px;width:20px;object-fit:contain;border-radius:4px">` : svgIcon('building')} ${esc(S.parentOrg || 'CSD Bangladesh')} — ${esc(S.parentSub || '')}</div>
+          <h1>${esc(heroTitle)}</h1>
+          <p style="font-weight:600;opacity:.95;margin-bottom:8px">${esc(heroSub)}</p>
+          <p>${esc(aboutTxt)}</p>
+          <div class="row fit" style="gap:10px">
+            <a href="#sec-services" data-scroll="sec-services" class="btn pri">${svgIcon('purchase')}<span style="margin-left:6px">${t('view_services')}</span></a>
+            <a href="#sec-contact" data-scroll="sec-contact" class="btn" style="background:rgba(255,255,255,.15);color:#fff;border-color:rgba(255,255,255,.3)">${svgIcon('contact')}<span style="margin-left:6px">${t('contact')}</span></a>
+            ${!ME ? `<a href="#/login" class="btn" style="background:#fff;color:#0f172a">${t('login')}</a>` : ''}
+          </div>
+        </div>
+        <div class="pub-rates">
+          ${S.showRatesOnHome && S.rates ? `<h3>${svgIcon('purchase')}${t('live_rates')}</h3>
+          <div class="rate-row">
+            <div class="rate-box"><small>Octane / অকটেন</small><b>৳ ${fm(n(S.rates.octSell))}</b><small>${t('per_ltr')}</small></div>
+            <div class="rate-box"><small>Diesel / ডিজেল</small><b>৳ ${fm(n(S.rates.dslSell))}</b><small>${t('per_ltr')}</small></div>
+          </div>` : ''}
+          <div style="margin-top:14px;font-size:13px;line-height:1.7">
+            <div>${svgIcon('clock')}<b>${t('open_hours')}:</b> ${esc(S.openHours || '24/7')}</div>
+            ${S.managerPhone ? `<div>${svgIcon('phone')}<b>${t('manager_mobile')}:</b> ${esc(S.managerPhone)}</div>` : ''}
+            <div>${svgIcon('contact')}${esc(S.address || '')}</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="pub-sec" id="sec-services">
+      <div class="pub-sec-h"><h2>${t('our_services')}</h2><p>${esc(S.company || 'CSD Filling Station')} — ${esc(S.address || '')}</p></div>
+      <div class="svc-grid">
+        ${svcs.map(s => `<div class="svc-card">
+          <div class="svc-img" style="${s.image ? `background-image:url('${esc(s.image)}')` : ''}">${s.image ? '' : svgIcon('services')}</div>
+          <div class="svc-body">
+            <h3>${esc(lang === 'bn' && s.titleBn ? s.titleBn : s.title)}</h3>
+            <p>${esc(lang === 'bn' && s.descBn ? s.descBn : s.desc)}</p>
+          </div>
+        </div>`).join('')}
+      </div>
+    </section>
+
+    <section class="pub-sec" id="sec-contact" style="padding-top:10px">
+      <div class="grid g2">
+        <div class="card">
+          <h3 style="margin-bottom:12px;color:var(--pri)">${svgIcon('contact')}${t('station_contact')}</h3>
+          <p style="margin:6px 0"><b>${esc(S.company || 'CSD Filling Station')}</b></p>
+          <p style="margin:6px 0" class="muted">${esc(S.address || '')}</p>
+          ${S.managerPhone ? `<p style="margin:8px 0">${svgIcon('phone')}<b>${t('manager_mobile')}:</b> ${esc(S.managerPhone)}</p>` : ''}
+          ${S.email ? `<p style="margin:8px 0">${svgIcon('mail')}<b>${t('email')}:</b> ${esc(S.email)}</p>` : ''}
+          ${S.openHours ? `<p style="margin:8px 0">${svgIcon('clock')}<b>${t('open_hours')}:</b> ${esc(S.openHours)}</p>` : ''}
+          ${S.mapUrl ? `<a target="_blank" rel="noopener" href="${esc(S.mapUrl)}" class="btn pri mt">${svgIcon('map')}${t('view_map')}</a>` : ''}
+        </div>
+        <div class="card">
+          <div style="display:flex;align-items:center;gap:12px;margin-bottom:10px">
+            ${S.parentLogo ? `<img src="${esc(S.parentLogo)}" style="width:48px;height:48px;object-fit:contain">` : ''}
+            <div><h3 style="color:var(--pri)">${svgIcon('building')}${esc(S.parentOrg || 'CSD Bangladesh')}</h3><small class="muted">${esc(S.parentSub || '')}</small></div>
+          </div>
+          <p style="margin:8px 0"><b>${t('head_office')}:</b> ${esc(S.headOfficeAddress || '')}</p>
+          ${S.headOfficePhone ? `<p style="margin:8px 0">${svgIcon('phone')}${esc(S.headOfficePhone)}</p>` : ''}
+          ${S.headOfficeEmail ? `<p style="margin:8px 0">${svgIcon('mail')}${esc(S.headOfficeEmail)}</p>` : ''}
+        </div>
+      </div>
+    </section>
+
+    <footer class="pub-foot">
+      <div class="pub-foot-in">
+        <div>
+          <div style="display:flex;align-items:center;gap:10px;margin-bottom:10px">
+            ${S.parentLogo ? `<img src="${esc(S.parentLogo)}" style="width:46px;height:46px;object-fit:contain;background:#fff;border-radius:8px;padding:3px">` : logoHtml()}
+            <div><b style="font-size:16px">${esc(S.parentOrg || 'CSD Bangladesh')}</b><div style="font-size:12px;opacity:.85">${esc(S.company || '')}</div></div>
+          </div>
+          <p style="font-size:12.5px;opacity:.9;line-height:1.5">${esc(S.parentSub || '')}</p>
+        </div>
+        <div>
+          <h4>${t('head_office')}</h4>
+          <p style="font-size:13px;margin:4px 0">${svgIcon('home')}${esc(S.headOfficeAddress || '')}</p>
+          ${S.headOfficePhone ? `<p style="font-size:13px;margin:4px 0">${svgIcon('phone')}${esc(S.headOfficePhone)}</p>` : ''}
+          ${S.headOfficeEmail ? `<p style="font-size:13px;margin:4px 0">${svgIcon('mail')}${esc(S.headOfficeEmail)}</p>` : ''}
+        </div>
+        <div>
+          <h4>Links</h4>
+          <a href="#/home">${t('home')}</a>
+          <a href="#sec-services" data-scroll="sec-services">${t('services')}</a>
+          <a href="#sec-contact" data-scroll="sec-contact">${t('contact')}</a>
+          ${S.facebookUrl ? `<a target="_blank" rel="noopener" href="${esc(S.facebookUrl)}">Facebook</a>` : ''}
+          ${S.instagramUrl ? `<a target="_blank" rel="noopener" href="${esc(S.instagramUrl)}">Instagram</a>` : ''}
+          ${S.linkedinUrl ? `<a target="_blank" rel="noopener" href="${esc(S.linkedinUrl)}">LinkedIn</a>` : ''}
+          <a href="#/login">${ME ? t('go_dash') : t('login')}</a>
+        </div>
+      </div>
+      <div class="pub-foot-btm">Copyright © ${new Date().getFullYear()} ${esc(S.company || 'CSD Filling Station')}. All Rights Reserved. ${S.developer ? `| Developed By ${esc(S.developer)}` : ''}</div>
+    </footer>
+  </div>`;
+  bindSwitchers($('#root'));
+  $$('[data-scroll]').forEach(a => a.onclick = e => { e.preventDefault(); const el = $('#' + a.dataset.scroll); if (el) el.scrollIntoView({ behavior: 'smooth' }); });
+  const plo = $('#pubLo'); if (plo) plo.onclick = logout;
+}
+
+function renderAuth() {
+  let mode = S.hasUsers === false ? 'signup' : (hashPage() === 'signup' ? 'signup' : 'login');
+  const draw = () => {
+    $('#root').innerHTML = `<div class="auth">
+    <div class="art" style="${S.loginBg ? `background-image:url('${esc(S.loginBg)}')` : ''}">${logoHtml()}<h1>${esc(S.company || 'CSD Filling Station')}</h1><p>${t('tagline')}</p></div>
+    <div style="position:relative;display:flex">
+      <div class="tl form-tl" style="position:absolute;top:16px;left:16px;right:16px;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap">
+        <a href="#/home" class="btn sm">← ${t('back_home')}</a>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">${switchers()}</div>
+      </div>
+      <form class="form" id="af" autocomplete="on"><h2 style="font-size:26px;margin-bottom:6px">${t(mode)}</h2><p class="muted" style="margin:0 0 12px">${esc(S.title || '')}</p>
+      ${S.hasUsers === false ? `<div class="card" style="padding:10px 12px;margin-bottom:12px;background:var(--soft);border-color:var(--pri);font-size:12.5px">${lang === 'bn' ? 'প্রথমবার সেটআপ: কোনো ইউজার নেই, তাই প্রথমে Admin অ্যাকাউন্ট তৈরি (Sign up) করুন।' : 'First-time setup: No users yet. Please Sign up to create the Admin account.'}</div>` : ''}
+      <div class="grid">
+      ${mode === 'signup' ? `<div><label>${t('fullname')}</label><input name="name" required></div><div class="row"><div><label>${t('post')}</label><input name="post"></div><div><label>${t('rank')}</label><input name="rank"></div></div><div><label>${t('username')}</label><input name="username" required></div><div><label>${t('email')}</label><input name="email" type="email" required></div>` : `<div><label>${t('userOrEmail')}</label><input name="login" required autofocus></div>`}
+      <div><label>${t('password')}</label><input name="password" type="password" minlength="${mode === 'signup' ? 6 : 1}" required></div>
+      <button class="btn pri" style="justify-content:center;padding:11px">${t(mode)}</button>
+      <a href="#" id="sw" style="text-align:center">${t(mode === 'login' ? 'signup' : 'login')}</a>
+      <div id="authErr"></div></div></form>
+    </div></div>`;
+    bindSwitchers($('#root')); $('#sw').onclick = e => { e.preventDefault(); mode = mode === 'login' ? 'signup' : 'login'; draw(); };
+    $('#af').onsubmit = async e => {
+      e.preventDefault(); const b = Object.fromEntries(new FormData(e.target));
+      const errBox = $('#authErr'); if (errBox) errBox.innerHTML = '';
+      try { const r = await api(mode, { method: 'POST', body: b }); if (r.pending) { toast(t('pending')); mode = 'login'; return draw(); } setToken(r.token); location.hash = '#/dashboard'; await boot(); }
+      catch (er) {
+        if (errBox) errBox.innerHTML = `<div class="auth-err-box">${esc(er.message)}</div>`;
+      }
+    };
+  }; draw();
+}
+
+/* ===== shell & router ===== */
+const MENUS = [['dashboard', '▦', 'm_dash'], ['staff', '☺', 'm_staff'], ['purchase', '⛽', 'm_purchase'], ['audit', '✎', 'm_audit'], ['salary', '💰', 'm_salary'], ['letter', '✉', 'm_letter'], ['settings', '⚙', 'm_settings']];
+const menuList = () => {
+  const role = currentRole();
+  const hid = S.menuHidden || [];
+  const rm = S.roleMenus || {};
+
+  const out = MENUS.filter(m => {
+    const key = m[0];
+    if (hid.includes(key)) return false;
+    if (role === 'view') {
+      if (key !== 'dashboard') return false;
+    } else if (role === 'moderator') {
+      if (key === 'settings') return false;
+    } else if (role === 'accountant') {
+      if (key === 'settings' || key === 'staff') return false;
+    }
+    if (rm[key] && rm[key] !== 'all') {
+      if (rm[key] === 'admin' && role !== 'admin') return false;
+      if (rm[key] === 'moderator' && role === 'view') return false;
+    }
+    return true;
+  });
+
+  return out;
+};
+
+const menuLabel = key => (S.menuLabels || {})[key] || t((MENUS.find(m => m[0] === key) || [])[2] || key);
+let VIEW = 'home', polOpen = false;
+const hashPage = () => (location.hash.replace(/^#\/?/, '') || 'home');
+
+function showForcePassword() {
+  const m = modal(`<div class="mh"><h3>${lang === 'bn' ? 'নতুন পাসওয়ার্ড সেট করুন' : 'Set a new password'}</h3></div>
+    <p class="muted">${lang === 'bn' ? 'নিরাপত্তার জন্য প্রথমবার login করে পাসওয়ার্ড বদলাতে হবে।' : 'For security, you must change your password before continuing.'}</p>
+    <div class="mt"><label>${lang === 'bn' ? 'বর্তমান (অস্থায়ী) পাসওয়ার্ড' : 'Current (temporary) password'}</label><input type="password" id="fpOld"></div>
+    <div class="mt"><label>${lang === 'bn' ? 'নতুন পাসওয়ার্ড (কমপক্ষে ৬ অক্ষর)' : 'New password (min 6 chars)'}</label><input type="password" id="fpNew"></div>
+    <div class="mt"><label>${lang === 'bn' ? 'নিশ্চিত করুন' : 'Confirm'}</label><input type="password" id="fpCfm"></div>
+    <div class="row mt"><div class="fit" style="margin-left:auto"><button class="btn pri" id="fpSv">${t('save')}</button></div></div>`);
+  $('#fpSv', m).onclick = async () => {
+    const oldPassword = $('#fpOld', m).value, newPassword = $('#fpNew', m).value, cfm = $('#fpCfm', m).value;
+    if (!oldPassword) return toast(lang === 'bn' ? 'বর্তমান পাসওয়ার্ড দিন' : 'Enter current password', 1);
+    if (newPassword.length < 6) return toast(lang === 'bn' ? 'কমপক্ষে ৬ অক্ষর দিন' : 'At least 6 characters', 1);
+    if (newPassword !== cfm) return toast(lang === 'bn' ? 'পাসওয়ার্ড মেলেনি' : 'Passwords do not match', 1);
+    try {
+      await api('change-password', { method: 'POST', body: { oldPassword, newPassword } });
+    } catch (e) { return toast(e.message, 1); }
+    ME.mustChange = false; closeModal(); toast(t('saved_ok')); render();
+  };
+}
+function render() {
+  const raw = hashPage();
+  if (raw === 'home') return renderHome();
+  if (!ME) {
+    if (raw === 'signup' || raw === 'login') return renderAuth();
+    location.hash = '#/login';
+    return renderAuth();
+  }
+  if (raw === 'login' || raw === 'signup') { location.hash = '#/dashboard'; return; }
+  if (ME.mustChange) { if (!window._fpShown) { window._fpShown = true; showForcePassword(); } }
+  else window._fpShown = false;
+
+  let p = raw, repTab = null;
+  const activeCustomSheets = (S.customSheets || []).filter(cs => cs.active !== false);
+  if (raw.startsWith('reports/')) {
+    const subTab = raw.split('/')[1];
+    if (Calc.ORDER.includes(subTab) || (subTab.startsWith('custom_') && activeCustomSheets.some(cs => 'custom_' + cs.id === subTab))) {
+      p = 'reports'; repTab = subTab; RP.tab = repTab; polOpen = true;
+    }
+  }
+  const items = menuList();
+  if (p !== 'reports' && !items.some(m => m[0] === p)) { location.hash = '#/dashboard'; return; }
+  VIEW = p; const cur = items.find(m => m[0] === p) || null;
+  const activeCustom = repTab && repTab.startsWith('custom_') ? activeCustomSheets.find(cs => 'custom_' + cs.id === repTab) : null;
+  const repTitle = repTab ? (activeCustom ? (lang === 'bn' && activeCustom.nameBn ? activeCustom.nameBn : activeCustom.name) : Calc.getTitle(repTab, S, lang)) : '';
+  const ttl = p === 'reports' && repTab ? `${t('m_pol')} — ${repTitle}` : (cur ? menuLabel(cur[0]) : t('m_pol'));
+
+  const role = currentRole();
+  const customSubLinks = activeCustomSheets.map((cs, cIdx) => `<a href="#/reports/custom_${esc(cs.id)}" class="${p === 'reports' && RP.tab === 'custom_' + cs.id && repTab ? 'on' : ''}">${Calc.ORDER.length + cIdx + 1}. ${esc(lang === 'bn' && cs.nameBn ? cs.nameBn : cs.name)}</a>`).join('');
+  const polDrop = `<button type="button" class="nav-drop ${polOpen || p === 'reports' ? 'open' : ''}" id="polToggle"><i>${svgIcon('reports')}</i><span>${t('m_pol')}</span><span class="arr">▾</span></button>
+    <div class="nav-sub ${polOpen || p === 'reports' ? 'open' : ''}" id="polSub">${Calc.ORDER.map((k, idx) => `<a href="#/reports/${k}" class="${p === 'reports' && RP.tab === k && repTab ? 'on' : ''}">${idx + 1}. ${esc(Calc.getTitle(k, S, lang))}</a>`).join('')}${customSubLinks}</div>`;
+
+  let navHtml = items.map(m => {
+    const link = `<a href="#/${m[0]}" class="${m[0] === p && !repTab ? 'on' : ''}"><i>${svgIcon(m[0])}</i>${esc(menuLabel(m[0]))}</a>`;
+    if (m[0] === 'dashboard' && role === 'view') return link + polDrop;
+    if (m[0] === 'staff') return link + polDrop;
+    return link;
+  }).join('');
+
+  if (role === 'view' && !navHtml.includes('polToggle')) {
+    navHtml += polDrop;
+  }
+
+  const bannerHtml = (ME && ME.role === 'admin' && VIEW_AS_ROLE !== 'admin') ? `<div class="view-as-banner">
+    <span>${em('👁️ ')}${lang === 'bn' ? `বর্তমানে <b>${VIEW_AS_ROLE.toUpperCase()}</b> ভিউ মোডে দেখছেন (Admin Preview)।` : `Viewing app as <b>${VIEW_AS_ROLE.toUpperCase()}</b> (Admin Preview).`}</span>
+    <button type="button" id="resetViewAsBtn">${t('switch_admin') || 'Switch to Admin'}</button>
+  </div>` : '';
+
+  $('#root').innerHTML = `<div class="app"><aside class="side" id="side"><div class="brand">${logoHtml()}<b>${esc(S.company || 'CSD')}<small>${t('app_sub')}</small></b><button class="btn sm side-close" id="sideClose" type="button">✕</button></div>
+  <nav class="nav">
+    <a href="#/home"><i>${svgIcon('home')}</i>${t('home')}</a>
+    ${navHtml}
+  </nav>
+  <div class="foot">${esc(S.developer || '')}<br>${esc(S.domain || '')}</div></aside><div class="side-bg" id="sideBg"></div>
+  <div class="main"><header class="top"><button class="btn burger" id="bg">☰</button><h2>${esc(ttl)}</h2>${switchers()}
+  <div class="user-wrap" id="userWrap">
+    <button type="button" class="user-btn" id="userBtn" title="${esc(ME.name)}"><div class="av">${esc((ME.name || '?')[0].toUpperCase())}</div><span>${esc(ME.name)}</span></button>
+    <div class="user-pop" id="userPop">
+      <div class="up-hd"><b>${esc(ME.name)}</b><small>${esc(ME.username || ME.email || '')} (${esc(role)})</small></div>
+      <button type="button" id="chgPassBtn">${lang === 'bn' ? 'পাসওয়ার্ড পরিবর্তন' : 'Change Password'}</button>
+      <button type="button" class="bad" id="lo">${t('logout')}</button>
+    </div>
+  </div></header>
+  <main class="view" id="view">${bannerHtml}<div id="viewIn"></div></main></div></div>`;
+
+  bindSwitchers($('#root'));
+  const resetBtn = $('#resetViewAsBtn');
+  if (resetBtn) resetBtn.onclick = () => { VIEW_AS_ROLE = 'admin'; localStorage.setItem('csd_view_as', 'admin'); render(); };
+
+  $('#userBtn').onclick = e => { e.stopPropagation(); $('#userPop').classList.toggle('open'); };
+  if (!window._userPopOut) { window._userPopOut = true; document.addEventListener('click', e => { const p = $('#userPop'); if (p && !e.target.closest('#userWrap')) p.classList.remove('open'); }); }
+  $('#chgPassBtn').onclick = () => {
+    $('#userPop').classList.remove('open');
+    const m = modal(`<div class="mh"><h3>${lang === 'bn' ? 'পাসওয়ার্ড পরিবর্তন' : 'Change Password'}</h3><button class="btn sm" id="cpCl">✕</button></div>
+    <div class="mt"><label>${lang === 'bn' ? 'বর্তমান পাসওয়ার্ড' : 'Current Password'}</label><input type="password" id="cpOld"></div>
+    <div class="mt"><label>${lang === 'bn' ? 'নতুন পাসওয়ার্ড (কমপক্ষে ৬ অক্ষর)' : 'New Password (min 6 chars)'}</label><input type="password" id="cpNew"></div>
+    <div class="mt"><label>${lang === 'bn' ? 'নতুন পাসওয়ার্ড নিশ্চিত করুন' : 'Confirm New Password'}</label><input type="password" id="cpCfm"></div>
+    <div class="row mt"><div class="fit" style="margin-left:auto"><button class="btn" id="cpCn">${t('cancel')}</button> <button class="btn pri" id="cpSv">${t('save')}</button></div></div>`);
+    $('#cpCl', m).onclick = $('#cpCn', m).onclick = closeModal;
+    $('#cpSv', m).onclick = async () => {
+      const oldPassword = $('#cpOld', m).value, newPassword = $('#cpNew', m).value, cfm = $('#cpCfm', m).value;
+      if (!oldPassword || newPassword.length < 6) return toast(lang === 'bn' ? 'কমপক্ষে ৬ অক্ষরের নতুন পাসওয়ার্ড দিন' : 'New password must be at least 6 chars', 1);
+      if (newPassword !== cfm) return toast(lang === 'bn' ? 'নতুন পাসওয়ার্ড মেলেনি' : 'Passwords do not match', 1);
+      try { await api('change-password', { method: 'POST', body: { oldPassword, newPassword } }); toast(t('saved_ok')); closeModal(); } catch (er) { toast(er.message, 1); }
+    };
+  };
+  $('#lo').onclick = logout;
+  const isMobile = () => window.innerWidth <= 900;
+  const openSide = () => {
+    const s = $('#side');
+    if (isMobile()) { s.classList.add('open'); s.classList.remove('collapsed'); document.body.classList.remove('side-collapsed'); }
+    else { s.classList.remove('collapsed'); document.body.classList.remove('side-collapsed'); }
+  };
+  const closeSide = () => {
+    const s = $('#side');
+    if (isMobile()) { s.classList.remove('open'); }
+    else { s.classList.add('collapsed'); document.body.classList.add('side-collapsed'); }
+  };
+  $('#bg').onclick = () => {
+    const s = $('#side');
+    if (isMobile()) s.classList.toggle('open');
+    else {
+      if (s.classList.contains('collapsed')) openSide();
+      else closeSide();
+    }
+  };
+  $('#sideClose').onclick = $('#sideBg').onclick = closeSide;
+  const pt = $('#polToggle'); if (pt) pt.onclick = () => { polOpen = !polOpen; pt.classList.toggle('open', polOpen); $('#polSub').classList.toggle('open', polOpen); };
+  $$('.nav a').forEach(a => a.onclick = () => { if (isMobile()) closeSide(); });
+  const targetElem = $('#viewIn') || $('#view');
+  const pg = { dashboard: pgDash, purchase: pgPurchase, audit: pgAudit, salary: pgSalary, reports: pgReports, staff: pgStaff, letter: pgLetter, settings: pgSettings }[p];
+  pg(targetElem).catch(e => { targetElem.innerHTML = `<div class="card bad">${esc(e.message)}</div>`; });
+}
+window.addEventListener('hashchange', async () => { await flushSave(); closeModal(); render(); });
+
+/* ===== shared month data (Purchase / Audit / Reports) ===== */
+let MD = null, MDym = '', YM = curYM(), saveT = null;
+async function loadMonth(ym) { await flushSave(); YM = ym; DS.ym = ym; MD = await api('month/' + ym); MDym = ym; MD.sales = MD.sales || {}; MD.purchases = MD.purchases || []; }
+function touch() {
+  if (!canEdit()) return; const s = $('#saveState'); if (s) s.textContent = t('saving'); clearTimeout(saveT);
+  saveT = setTimeout(doSave, 700);
+}
+async function doSave() { saveT = null; try { await api('month/' + MDym, { method: 'PUT', body: MD }); const s = $('#saveState'); if (s) s.textContent = '✓ ' + t('saved'); } catch (e) { toast(e.message, 1); } }
+async function flushSave() { if (saveT) { clearTimeout(saveT); await doSave(); } }
+const monthBar = (extra = '') => `<div class="row mt" style="margin:0 0 14px;align-items:flex-end"><div class="fit"><label>${t('month')}</label><input type="month" id="ym" value="${YM}" style="width:auto"></div>${extra}<div class="fit muted" id="saveState" style="margin-left:auto;min-width:140px;text-align:right;white-space:nowrap;font-size:12px;padding-bottom:6px">${canEdit() ? '' : t('view_only')}</div></div>`;
+const bindMonth = fn => $('#ym').onchange = async e => { if (!e.target.value) return; await loadMonth(e.target.value); fn(); };
+const dis = () => canEdit() ? '' : 'disabled';
+
+/* ===== DASHBOARD ===== */
+const KPI = [['purchase', 'c_purchase', 'TK', '#6366f1'], ['cash', 'c_cash', 'TK', '#16a34a'], ['credit', 'c_credit', 'TK', '#f59e0b'], ['gross', 'c_gross', 'TK', '#0ea5e9'], ['fuelLtr', 'c_fuel_ltr', 'ltr', '#8b5cf6'], ['fuelTk', 'c_fuel_tk', 'TK', '#ec4899'],
+['octLtr', 'c_oct_ltr', 'ltr', '#ef4444'], ['octTk', 'c_oct_tk', 'TK', '#f97316'], ['dslLtr', 'c_dsl_ltr', 'ltr', '#14b8a6'], ['dslTk', 'c_dsl_tk', 'TK', '#06b6d4'], ['parts', 'c_parts', 'TK', '#84cc16'], ['net', 'c_net', 'TK', '#22c55e'], ['revenue', 'c_rev', 'TK', '#3b82f6'], ['avg', 'c_avg', 'TK', '#a855f7']];
+const DS = { mode: 'daily', ym: curYM(), year: new Date().getFullYear(), from: curYM() + '-01', to: todayStr(), key: 'revenue' };
+const periodM = (from, to) => api(`period?from=${from}&to=${to}`).then(r => r.M);
+async function dashData() {
+  const key = DS.key;
+  if (DS.mode === 'monthly') {
+    const cs = await Promise.all(Array.from({ length: 12 }, async (_, i) => { const ym = DS.year + '-' + String(i + 1).padStart(2, '0'), f = ym + '-01', e = ym + '-' + lastDay(ym); return Calc.compute(await periodM(f, e), { from: f, to: e }); }));
+    return { t: Calc.addT(cs.map(c => c.t)), series: cs.map((c, i) => [new Date(2000, i, 1).toLocaleString(lang === 'bn' ? 'bn-BD' : 'en-US', { month: 'short' }), c.t[key]]) };
+  }
+  const from = DS.mode === 'daily' ? DS.ym + '-01' : DS.from, to = DS.mode === 'daily' ? DS.ym + '-' + lastDay(DS.ym) : DS.to;
+  if (!from || !to || from > to) throw new Error('Bad range');
+  const M = DS.mode === 'daily' ? await api('month/' + DS.ym) : await periodM(from, to);
+  const c = Calc.compute(M, DS.mode === 'daily' ? DS.ym : { from, to });
+  if (c.days.length <= 62) return { t: c.t, series: c.days.map(d => [d.date.slice(8), key === 'avg' ? d.revenue : d[key]]) };
+  const g = {}; c.days.forEach(d => { const m = d.date.slice(0, 7); (g[m] = g[m] || { v: 0, r: 0, dd: 0 }); g[m].v += key === 'avg' ? d.revenue : d[key]; g[m].dd += d.hasData ? 1 : 0; });
+  return { t: c.t, series: Object.entries(g).map(([m, x]) => [m.slice(2), key === 'avg' ? x.v / (x.dd || 1) : x.v]) };
+}
+function barChart(series) {
+  if (!series.length || series.every(s => !s[1])) return `<p class="muted" style="text-align:center;padding:60px 0">${t('no_data')}</p>`;
+  const W = 900, H = 320, L = 64, B = 30, T = 14, vals = series.map(s => s[1]), mx = Math.max(0, ...vals), mn = Math.min(0, ...vals), rg = (mx - mn) || 1;
+  const y = v => T + (H - T - B) * (1 - (v - mn) / rg), bw = (W - L - 10) / series.length, ticks = 5;
+  let s = `<svg viewBox="0 0 ${W} ${H}">`;
+  for (let i = 0; i <= ticks; i++) { const v = mn + rg * i / ticks, yy = y(v); s += `<line x1="${L}" x2="${W - 6}" y1="${yy}" y2="${yy}" stroke="currentColor" opacity=".1"/><text x="${L - 8}" y="${yy + 4}" text-anchor="end">${Math.abs(v) >= 1e6 ? (v / 1e6).toFixed(1) + 'M' : Math.abs(v) >= 1e3 ? (v / 1e3).toFixed(0) + 'k' : v.toFixed(0)}</text>`; }
+  const step = Math.ceil(series.length / 16);
+  series.forEach(([lb, v], i) => {
+    const x = L + i * bw + bw * .15, w = bw * .7, y0 = y(0), yy = y(v);
+    s += `<rect class="bar ${v < 0 ? 'neg' : ''}" x="${x}" y="${Math.min(y0, yy)}" width="${w}" height="${Math.max(1, Math.abs(y0 - yy))}" rx="3"><title>${esc(lb)}: ${fm(v)}</title></rect>`;
+    if (i % step === 0) s += `<text x="${x + w / 2}" y="${H - 10}" text-anchor="middle">${esc(lb)}</text>`;
+    if (series.length <= 14 && v) s += `<text x="${x + w / 2}" y="${(v >= 0 ? yy : yy + 12) - 4}" text-anchor="middle" style="font-weight:700">${Math.abs(v) >= 1e5 ? (v / 1e3).toFixed(0) + 'k' : Math.round(v)}</text>`;
+  });
+  return s + '</svg>';
+}
+async function pgDash() {
+  await flushSave();
+  const v = $('#viewIn') || $('#view');
+  v.innerHTML = `<div class="card"><div class="row"><div class="fit"><div class="seg">${['daily', 'monthly', 'custom'].map(m => `<button data-m="${m}" class="${DS.mode === m ? 'on' : ''}">${t(m)}</button>`).join('')}</div></div>
+  ${DS.mode === 'daily' ? `<div class="fit"><input type="month" id="dm" value="${DS.ym}"></div>` : DS.mode === 'monthly' ? `<div class="fit"><input type="number" id="dy" value="${DS.year}" min="2000" max="2100" style="width:110px"></div>` : `<div class="fit"><input type="date" id="df" value="${DS.from}"></div><div class="fit"><input type="date" id="dt" value="${DS.to}"></div>`}
+  <div class="muted">${t('click_card')}</div></div></div>
+  <div class="kpis mt" id="kp"></div><div class="card chart mt"><h3 id="ct" style="margin-bottom:10px"></h3><div id="cg">${t('loading')}</div></div>`;
+  $$('[data-m]').forEach(b => b.onclick = () => { DS.mode = b.dataset.m; pgDash(); });
+  const bind = (id, k, num) => { const e = $('#' + id); if (e) e.onchange = () => { DS[k] = num ? +e.value : e.value; pgDash(); }; };
+  bind('dm', 'ym'); bind('dy', 'year', 1); bind('df', 'from'); bind('dt', 'to');
+  let d; try { d = await dashData(); } catch (e) { $('#cg').innerHTML = `<span class="bad">${esc(e.message)}</span>`; return; }
+  $('#kp').innerHTML = KPI.map(([k, lb, u, c]) => `<button class="kpi ${DS.key === k ? 'on' : ''}" data-k="${k}" style="--c:${c}"><small>${t(lb)}</small><b>${fm(d.t[k])}</b><em>${u}</em></button>`).join('');
+  $$('.kpi').forEach(b => b.onclick = () => { DS.key = b.dataset.k; pgDash(); });
+  const cur = KPI.find(x => x[0] === DS.key);
+  $('#ct').textContent = `${t('graph_of')} ${t(cur[1])} — ${t(DS.mode)}`; $('#cg').innerHTML = barChart(d.series);
+}
+
+/* ===== PURCHASE ===== */
+const P_IN = [['date', 'date', 'date'], ['checkNo', 'check_no', 'text'], ['checkAmount', 'check_amt', 'number'], ['poNo', 'po_no', 'text'], ['dLtr', 'd_ltr', 'number'], ['dRate', 'd_rate', 'number'], ['oLtr', 'o_ltr', 'number'], ['oRate', 'o_rate', 'number'], ['depot', 'depot', 'text'], ['lorry', 'lorry', 'number']];
+function pCalc(p) { const dT = n(p.dLtr) * n(p.dRate), oT = n(p.oLtr) * n(p.oRate), tot = dT + oT, diff = tot - n(p.checkAmount); return { dT, oT, tl: n(p.dLtr) + n(p.oLtr), tot, diff, ok: Math.round(diff * 100) === 0 }; }
+function pRefresh() {
+  const tt = { checkAmount: 0, dLtr: 0, dT: 0, oLtr: 0, oT: 0, tl: 0, tot: 0, diff: 0, lorry: 0 };
+  MD.purchases.forEach((p, i) => {
+    const c = pCalc(p); ['dT', 'oT', 'tl', 'tot', 'diff'].forEach(k => { const e = $(`[data-pc="${k}${i}"]`); if (e) e.textContent = fm(c[k]); });
+    const e = $(`[data-pc="ok${i}"]`); if (e) { e.textContent = c.ok ? '✓' : '✗'; e.className = c.ok ? 'ok' : 'bad'; }
+    tt.checkAmount += n(p.checkAmount); tt.dLtr += n(p.dLtr); tt.oLtr += n(p.oLtr); tt.lorry += n(p.lorry); ['dT', 'oT', 'tl', 'tot', 'diff'].forEach(k => tt[k] += c[k]);
+  });
+  Object.entries(tt).forEach(([k, v]) => { const e = $(`[data-pt="${k}"]`); if (e) e.textContent = fm(v); });
+}
+function autoIncrementVal(prevStr) {
+  if (!prevStr) return '';
+  const str = String(prevStr).trim();
+  if (!str) return '';
+  const m = str.match(/^(.*?)(\d+)$/);
+  if (m) {
+    const prefix = m[1];
+    const numStr = m[2];
+    const nextNum = (BigInt(numStr) + 1n).toString();
+    const paddedNum = nextNum.padStart(numStr.length, '0');
+    return prefix + paddedNum;
+  }
+  const n = parseInt(str, 10);
+  if (!isNaN(n)) return String(n + 1);
+  return str;
+}
+
+const colLabel = (k, idx, fallback) => (S.sheetColNames && Array.isArray(S.sheetColNames[k]) && S.sheetColNames[k][idx] && String(S.sheetColNames[k][idx]).trim()) ? String(S.sheetColNames[k][idx]).trim() : fallback;
+
+let P_COPY_SRC = null;
+async function pgPurchase() {
+  if (!MD || MDym !== YM) { await loadMonth(YM); P_COPY_SRC = null; }
+  if (P_COPY_SRC !== null && P_COPY_SRC >= MD.purchases.length) P_COPY_SRC = null;
+  const v = $('#viewIn') || $('#view'), depots = [...new Set([S.depot, ...MD.purchases.map(p => p.depot)].filter(Boolean))];
+  const colsOrder = ['date', 'checkNo', 'checkAmount', 'poNo', 'dLtr', 'dRate', '@dT', 'oLtr', 'oRate', '@oT', '@tl', '@tot', '@diff', '@ok', 'depot', 'lorry'];
+  const lbl = { date: 'date', checkNo: 'check_no', checkAmount: 'check_amt', poNo: 'po_no', dLtr: 'd_ltr', dRate: 'd_rate', '@dT': 'd_tot', oLtr: 'o_ltr', oRate: 'o_rate', '@oT': 'o_tot', '@tl': 'tot_ltr', '@tot': 'tot_amt', '@diff': 'diff', '@ok': 'chk', depot: 'depot', lorry: 'lorry' };
+  const type = Object.fromEntries(P_IN.map(x => [x[0], x[2]]));
+  const edP = canEdit();
+  const slHint = edP ? (lang === 'bn' ? 'SL-এ ক্লিক করে কপি করুন, তারপর অন্য SL-এ ক্লিক করলে একই তথ্য বসবে' : 'Click an SL number to copy row values, then click another SL to paste') : '';
+  v.innerHTML = monthBar(`<div><label>${t('default_depot')}</label><input id="depotDef" list="depots" value="${esc(S.depot || '')}" placeholder="Padma Oil" ${isAdmin() ? '' : 'disabled'}></div>
+   <div class="fit">${exportBtns()} ${edP ? `<button class="btn pri" id="ba">＋ ${t('add_row')}</button>` : ''}</div>`) +
+    `<datalist id="depots">${depots.map(d => `<option value="${esc(d)}">`).join('')}</datalist><p class="muted" style="margin:-4px 0 12px">${t('depot_hint')}${slHint ? ` · <span id="slStatus">${slHint}</span>` : ''}</p>
+   <div class="tw"><table id="pt"><thead><tr><th>${esc(colLabel('p', 0, '#'))}</th>${colsOrder.map((k, idx) => `<th>${esc(colLabel('p', idx + 1, t(lbl[k])))}</th>`).join('')}<th></th></tr></thead><tbody>
+   ${MD.purchases.map((p, i) => `<tr class="${P_COPY_SRC === i ? 'sl-src-row' : ''}"><td class="${edP ? 'sl-btn' : ''}${P_COPY_SRC === i ? ' sl-src' : ''}" data-sl="${i}" title="${esc(slHint)}">${i + 1}</td>${colsOrder.map(k => k[0] === '@' ? `<td class="calc" data-pc="${k.slice(1)}${i}"></td>` : k === 'checkAmount' ? `<td><input type="text" inputmode="decimal" data-tk="1" data-i="${i}" data-k="${k}" value="${esc(tkVal(p[k]))}" ${dis()}></td>` : `<td><input class="${type[k] === 'text' ? 'w' : ''}" type="${type[k]}" ${type[k] === 'number' ? 'step="any"' : ''} data-i="${i}" data-k="${k}" value="${esc(p[k] ?? '')}" ${k === 'depot' ? 'list="depots"' : ''} ${dis()}></td>`).join('')}<td>${edP ? `<button class="btn sm danger" data-del="${i}">✕</button>` : ''}</td></tr>`).join('')}
+   <tr class="tot"><td colspan="3">${t('total')}</td><td data-pt="checkAmount" class="n"></td><td></td><td data-pt="dLtr" class="n"></td><td></td><td data-pt="dT" class="n"></td><td data-pt="oLtr" class="n"></td><td></td><td data-pt="oT" class="n"></td><td data-pt="tl" class="n"></td><td data-pt="tot" class="n"></td><td data-pt="diff" class="n"></td><td></td><td></td><td data-pt="lorry" class="n"></td><td></td></tr></tbody></table></div>`;
+  bindMonth(() => { P_COPY_SRC = null; pgPurchase(); }); pRefresh();
+
+  const handleAutoInc = e => {
+    const el = e.target;
+    if (!el || !el.dataset) return;
+    const i = el.dataset.i, k = el.dataset.k;
+    if (i === undefined || (k !== 'checkNo' && k !== 'poNo')) return;
+    if (el.value.trim() !== '') return;
+    const rIdx = +i;
+    let prevVal = '';
+    for (let p = rIdx - 1; p >= 0; p--) {
+      const v = String(MD.purchases[p]?.[k] ?? '').trim();
+      if (v) { prevVal = v; break; }
+    }
+    if (!prevVal) return;
+    const nextVal = autoIncrementVal(prevVal);
+    if (nextVal) {
+      el.value = nextVal;
+      MD.purchases[rIdx][k] = nextVal;
+      pRefresh();
+      touch();
+    }
+  };
+  const ptEl = $('#pt');
+  const syncSlHighlight = () => {
+    $$('[data-sl]', ptEl).forEach(td => {
+      const on = P_COPY_SRC !== null && +td.dataset.sl === P_COPY_SRC;
+      td.classList.toggle('sl-src', on);
+      if (td.parentElement) td.parentElement.classList.toggle('sl-src-row', on);
+    });
+    const st = $('#slStatus');
+    if (st) {
+      st.innerHTML = P_COPY_SRC !== null
+        ? `<b style="color:var(--pri)">${lang === 'bn' ? `SL ${P_COPY_SRC + 1} কপি করা আছে — এখন যে SL-এ বসাতে চান তাতে ক্লিক করুন (বাতিল করতে আবার SL ${P_COPY_SRC + 1}-এ ক্লিক)` : `SL ${P_COPY_SRC + 1} selected — click target SL to paste (click SL ${P_COPY_SRC + 1} again to cancel)`}</b>`
+        : slHint;
+    }
+  };
+  if (ptEl) {
+    ptEl.addEventListener('focusin', handleAutoInc);
+    ptEl.addEventListener('click', e => {
+      const slCell = e.target.closest('[data-sl]');
+      if (slCell && edP) {
+        const idx = +slCell.dataset.sl;
+        if (P_COPY_SRC === null) {
+          P_COPY_SRC = idx;
+          syncSlHighlight();
+          toast(lang === 'bn' ? `SL ${idx + 1} কপি হয়েছে — এবার লক্ষ্য SL-এ ক্লিক করুন` : `Copied SL ${idx + 1} — click target SL to paste`);
+        } else if (P_COPY_SRC === idx) {
+          P_COPY_SRC = null;
+          syncSlHighlight();
+          toast(lang === 'bn' ? 'কপি বাতিল করা হয়েছে' : 'Copy cancelled');
+        } else {
+          const srcIdx = P_COPY_SRC;
+          const src = MD.purchases[srcIdx], tgt = MD.purchases[idx];
+          if (src && tgt) {
+            ['checkAmount', 'dLtr', 'dRate', 'oLtr', 'oRate', 'lorry'].forEach(fk => {
+              tgt[fk] = src[fk] ?? '';
+            });
+            if (src.depot) tgt.depot = src.depot;
+            ['checkAmount', 'dLtr', 'dRate', 'oLtr', 'oRate', 'depot', 'lorry'].forEach(fk => {
+              const inp = ptEl.querySelector(`[data-i="${idx}"][data-k="${fk}"]`);
+              if (inp) inp.value = fk === 'checkAmount' ? tkVal(tgt[fk]) : (tgt[fk] ?? '');
+            });
+            pRefresh();
+            touch();
+            toast(lang === 'bn' ? `SL ${srcIdx + 1}-এর তথ্য SL ${idx + 1}-এ বসানো হয়েছে` : `Copied SL ${srcIdx + 1} values to SL ${idx + 1}`);
+          }
+          P_COPY_SRC = null;
+          syncSlHighlight();
+        }
+        return;
+      }
+      handleAutoInc(e);
+    });
+  }
+
+  $('#pt').addEventListener('input', e => { const i = e.target.dataset.i; if (i === undefined) return; MD.purchases[i][e.target.dataset.k] = e.target.dataset.tk ? parseTk(e.target.value) : e.target.type === 'number' ? (e.target.value === '' ? '' : +e.target.value) : e.target.value; pRefresh(); touch(); });
+  $$('[data-del]').forEach(b => b.onclick = async () => { if (await uiConfirm(t('confirm_del'))) { P_COPY_SRC = null; MD.purchases.splice(+b.dataset.del, 1); touch(); pgPurchase(); } });
+  const ba = $('#ba'); if (ba) ba.onclick = () => {
+    const d = YM === curYM() ? todayStr() : YM + '-01';
+    const lastNonEmpty = fk => {
+      for (let p = MD.purchases.length - 1; p >= 0; p--) {
+        const val = String(MD.purchases[p]?.[fk] ?? '').trim();
+        if (val) return val;
+      }
+      return '';
+    };
+    const nextCheckNo = autoIncrementVal(lastNonEmpty('checkNo'));
+    const nextPoNo = autoIncrementVal(lastNonEmpty('poNo'));
+    MD.purchases.push({ date: d, checkNo: nextCheckNo, checkAmount: '', poNo: nextPoNo, dLtr: '', dRate: '', oLtr: '', oRate: '', depot: S.depot || '', lorry: '' });
+    touch(); pgPurchase();
+  };
+  $('#depotDef').onchange = async e => { try { S = { ...S, ...(await api('settings', { method: 'PUT', body: { depot: e.target.value.trim() } })) }; toast(t('saved_ok')); } catch (er) { toast(er.message, 1); } };
+  bindExportBtns('p');
+}
+
+/* ===== DAILY SALE AUDIT ===== */
+const A_FS = [['oct', 'oct'], ['dsl', 'dsl'], ['tbl', 'TBL'], ['ebl', 'EBL'], ['city', 'City'], ['bq', 'BN QR'], ['credit', 'credit'], ['@tc', 'tcredit'], ['cash', 'cash'], ['@ts', 'tsale']];
+const A_PS = [['mTbl', 'TBL'], ['mEbl', 'EBL'], ['mCity', 'City'], ['mBq', 'BN QR'], ['mCredit', 'credit'], ['mCash', 'cash'], ['@mt', 'tsale']];
+function aVal(s, k) { const g = x => n(s[x]); if (k === 'tc') return g('tbl') + g('ebl') + g('city') + g('bq') + g('credit'); if (k === 'ts') return aVal(s, 'tc') + g('cash'); if (k === 'mt') return g('mTbl') + g('mEbl') + g('mCity') + g('mBq') + g('mCredit') + g('mCash'); return g(k); }
+function aRefresh() {
+  const ds = Calc.dates(YM), keys = [...A_FS, ...A_PS].map(x => x[0].replace('@', '')), tot = {};
+  keys.forEach(k => tot[k] = 0);
+  ds.forEach(d => { const s = MD.sales[d] || {}; keys.forEach(k => { const val = aVal(s, k); tot[k] += val; }); ['tc', 'ts', 'mt'].forEach(k => { const e = $(`[data-ac="${k}${d}"]`); if (e) e.textContent = fm(aVal(s, k)); }); });
+  keys.forEach(k => { const a = $(`[data-at="${k}"]`), b = $(`[data-av="${k}"]`); if (a) a.textContent = fm(tot[k]); if (b) b.textContent = fm(tot[k] / (ds.length || 1)); });
+}
+async function pgAudit() {
+  if (!MD || MDym !== YM) await loadMonth(YM);
+  const ds = Calc.dates(YM), all = [...A_FS, ...A_PS], v = $('#viewIn') || $('#view'), lb = x => I18N[x[1]] ? t(x[1]) : x[1];
+  v.innerHTML = monthBar(`<div class="fit">${exportBtns()}</div>`) +
+    `<div class="tw"><table id="at"><thead><tr><th rowspan="2">${esc(colLabel('a', 0, '#'))}</th><th rowspan="2">${esc(colLabel('a', 1, t('date')))}</th><th colspan="${A_FS.length}" class="g-fs">${t('fs')}</th><th colspan="${A_PS.length}" class="g-ps">${t('ps')}</th><th rowspan="2">${esc(colLabel('a', 19, t('remarks')))}</th></tr>
+    <tr>${all.map((x, idx) => `<th class="${A_FS.includes(x) ? 'g-fs' : 'g-ps'}">${esc(colLabel('a', idx + 2, lb(x)))}</th>`).join('')}</tr></thead><tbody>
+    ${ds.map((d, i) => { const s = MD.sales[d] || {}; return `<tr><td>${i + 1}</td><td>${d.slice(8)}-${d.slice(5, 7)}</td>${all.map(x => x[0][0] === '@' ? `<td class="calc" data-ac="${x[0].slice(1)}${d}"></td>` : !['oct', 'dsl'].includes(x[0]) ? `<td><input type="text" inputmode="decimal" data-tk="1" data-d="${d}" data-k="${x[0]}" value="${esc(tkVal(s[x[0]]))}" ${dis()}></td>` : `<td><input type="number" step="any" data-d="${d}" data-k="${x[0]}" value="${esc(s[x[0]] ?? '')}" ${dis()}></td>`).join('')}<td><input class="w" data-d="${d}" data-k="rmk" value="${esc(s.rmk || '')}" ${dis()}></td></tr>`; }).join('')}
+    <tr class="tot"><td colspan="2">${t('total')}</td>${all.map(x => `<td class="n" data-at="${x[0].replace('@', '')}"></td>`).join('')}<td></td></tr>
+    <tr class="tot"><td colspan="2">${t('avg')}</td>${all.map(x => `<td class="n" data-av="${x[0].replace('@', '')}"></td>`).join('')}<td></td></tr></tbody></table></div>`;
+  bindMonth(pgAudit); aRefresh();
+  $('#at').addEventListener('input', e => { const d = e.target.dataset.d; if (!d) return; const k = e.target.dataset.k; MD.sales[d] = MD.sales[d] || {}; MD.sales[d][k] = k === 'rmk' ? e.target.value : e.target.dataset.tk ? parseTk(e.target.value) : (e.target.value === '' ? '' : +e.target.value); aRefresh(); touch(); });
+  bindExportBtns('a');
+}
+
+/* ===== REPORTS (7 sheets + Custom POL Sheets) ===== */
+const RP = { mode: 'month', day: todayStr(), from: curYM() + '-01', to: todayStr(), tab: 'p', M: null };
+async function reportData() {
+  if (RP.mode === 'month') { if (!MD || MDym !== YM) await loadMonth(YM); RP.M = MD; return { M: MD, period: YM }; }
+  if (RP.mode === 'day') { if (!RP.day) throw new Error('Bad date'); RP.M = await periodM(RP.day, RP.day); return { M: RP.M, period: { from: RP.day, to: RP.day } }; }
+  if (!RP.from || !RP.to || RP.from > RP.to) throw new Error('Bad range');
+  RP.M = await periodM(RP.from, RP.to); return { M: RP.M, period: { from: RP.from, to: RP.to } };
+}
+const colLetter = x => { let s = ''; while (x > 0) { const m = (x - 1) % 26; s = String.fromCharCode(65 + m) + s; x = Math.floor((x - 1) / 26); } return s; };
+function cellHtml(c, i, hi, k) {
+  const num = typeof c === 'number';
+  const cls = (num ? 'n ' : '') + (hi && hi.includes(i) ? 'hi' : '');
+  const isIdx = num && i === 0 && k !== 'g' && k !== 's' && k !== 'b';
+  return `<td class="${cls}">${num ? (isIdx ? c : fm(c)) : esc(c)}</td>`;
+}
+function sheetTable(model, k, manual) {
+  const m = model[k], H = Calc.getHeads(k, S), ed = manual && canEdit() && RP.mode === 'month', edS = k === 's' && canEdit() && RP.mode === 'month', edG = k === 'g' && canEdit() && RP.mode === 'month';
+  const clOv = (MD && MD.closingOverride) || {}, gsOv = (MD && MD.gpShortage) || {}, gc = (MD && MD.gpCustom) || {}, hasVal = v => v !== undefined && v !== null && v !== '';
+  const extraSpan = H.length + (manual ? 3 : 0);
+  const fmtAcct = v => { const x = +v || 0; if (Math.abs(x) < 0.005) return '-'; return x < 0 ? `(${fm(Math.abs(x))})` : fm(x); };
+
+  const renderRow = (r, colsIdx = null) => {
+    const idxs = colsIdx || r.c.map((_, idx) => idx);
+    if (r.gap) return `<tr class="gap-row"><td colspan="${idxs.length + (manual ? 3 : 0)}"></td></tr>`;
+    return `<tr class="${r.tot ? 'tot' : r.sec ? 'bs-sec' : ''}">${idxs.map(i => {
+      const c = r.c[i];
+      if (edS && i === 9 && (r.x === 5 || r.x === 6)) {
+        const ck = r.x === 5 ? 'octane' : 'diesel', ov = hasVal(clOv[ck]);
+        const curVal = ov ? clOv[ck] : Number(n(r.clFull !== undefined ? r.clFull : c).toFixed(2));
+        return `<td class="${ov ? 'hi' : ''}"><input type="number" step="any" data-cl="${ck}" value="${esc(curVal)}" title="Total closing Ltr (Auto: ${fm(model._c.stock[ck === 'octane' ? 'oct' : 'dsl'].autoClosing)} — clear to reset)"></td>`;
+      }
+      if (edS && i === 10 && r.x === 8) {
+        const mcVal = MD.motorClosing;
+        return `<td class="${hasVal(mcVal) ? 'hi' : ''}"><input type="text" inputmode="decimal" data-tk="1" data-mc="1" value="${hasVal(mcVal) ? esc(tkVal(mcVal)) : ''}" placeholder="0.00" title="Motor Parts Closing Stock Tk"></td>`;
+      }
+      if (edG && r.edit && r.edit[i]) {
+        const meta = r.edit[i];
+        const isLegacy = meta.legacyGs && hasVal(gsOv[meta.legacyGs]);
+        const ov = hasVal(gc[meta.k]) || isLegacy;
+        const rawVal = hasVal(gc[meta.k]) ? gc[meta.k] : (isLegacy ? gsOv[meta.legacyGs] : c);
+        if (meta.tk) {
+          return `<td class="${ov ? 'hi' : ''}"><input type="text" inputmode="decimal" data-tk="1" data-gc="${meta.k}" ${meta.legacyGs ? `data-lgs="${meta.legacyGs}"` : ''} value="${ov ? esc(tkVal(rawVal)) : esc(tkVal(c))}" title="Auto: ${tkVal(meta.def)} (Clear to reset)"></td>`;
+        }
+        return `<td class="${ov ? 'hi' : ''}"><input type="number" step="any" data-gc="${meta.k}" ${meta.legacyGs ? `data-lgs="${meta.legacyGs}"` : ''} value="${esc(ov ? rawVal : Number(n(c).toFixed(2)))}" title="Auto: ${fm(meta.def)} (Clear to reset)"></td>`;
+      }
+      if (k === 'g' && r.x >= 20 && i !== 5 && typeof c === 'number') {
+        return `<td class="n">${fmtAcct(c)}</td>`;
+      }
+      return cellHtml(c, i, r.hi, k);
+    }).join('')}${manual ? `<td><input type="checkbox" data-mk="man" data-md="${esc(r.c[1])}" ${((MD.sales[r.c[1]] || {}).man) ? 'checked' : ''} ${ed ? '' : 'disabled'}></td><td><input type="number" step="any" data-mk="mo" data-md="${esc(r.c[1])}" value="${esc((MD.sales[r.c[1]] || {}).mo ?? '')}" ${ed ? '' : 'disabled'}></td><td><input type="number" step="any" data-mk="md" data-md="${esc(r.c[1])}" value="${esc((MD.sales[r.c[1]] || {}).md ?? '')}" ${ed ? '' : 'disabled'}></td>` : ''}</tr>`;
+  };
+
+  const mainRows = k === 'g' ? m.rows.filter(r => r.x < 18) : m.rows;
+  const noteRows = k === 'g' ? m.rows.filter(r => r.x >= 19) : [];
+  const rows = mainRows.map(r => renderRow(r)).join('');
+
+  const foot = (m.foot || []).map(r => `<tr class="tot">${r.c.map((c, i) => cellHtml(c, i, null, k)).join('')}${manual ? '<td></td><td></td><td></td>' : ''}</tr>`).join('');
+  const subKeys = Calc.SUB_KEYS && Calc.SUB_KEYS[k];
+  const subRow = subKeys ? `<tr class="sub-k">${subKeys.map(sk => `<th>${esc(sk)}</th>`).join('')}${manual ? '<th></th><th></th><th></th>' : ''}</tr>` : '';
+
+  const og = (MD && MD.onGround) || {}, pa = (MD && MD.prevAdj) || {};
+  const renderBox = box => `<table class="stock-extra-tbl"><thead><tr><th>${esc(box.title)}</th><th>${esc(box.unit || 'Tk.')}</th></tr></thead><tbody>${box.rows.map(rw => {
+    if (edS && (rw.type === 'og' || rw.type === 'pa')) {
+      const obj = rw.type === 'og' ? og : pa;
+      return `<tr><td>${esc(rw.label)}</td><td><input type="number" step="any" data-${rw.type}="${box.fuel}" value="${esc(obj[box.fuel] ?? '')}" placeholder="0" style="text-align:right;font-weight:600"></td></tr>`;
+    }
+    return `<tr class="${rw.type === 'tot' ? 'tot' : ''}"><td>${esc(rw.label)}</td><td class="n">${fmtAcct(rw.val)}</td></tr>`;
+  }).join('')}</tbody></table>`;
+  const noteHead = noteRows.filter(r => r.sec), noteBody = noteRows.filter(r => !r.sec);
+  const gpNoteHtml = noteRows.length ? `<div class="gp-note-wrap"><div style="font-weight:700;margin-bottom:4px;text-align:left">Note:</div><table class="gp-note-tbl">${noteHead.length ? `<thead>${noteHead.map(r => `<tr>${[0, 2, 3, 5].map(i => `<th style="text-align:center">${esc(r.c[i])}</th>`).join('')}</tr>`).join('')}</thead>` : ''}<tbody>${noteBody.map(r => renderRow(r, [0, 2, 3, 5])).join('')}</tbody></table></div>` : '';
+  const extra = (m.extraBoxes ? `<div class="stock-extra-grid">${renderBox(m.extraBoxes.diesel)}${renderBox(m.extraBoxes.octane)}</div>`
+    : (m.extra ? `<table style="margin-top:14px;max-width:620px"><thead><tr><th>${t('shortage')}</th><th>OCTANE</th><th>DIESEL</th></tr></thead><tbody>${m.extra.map((r, i) => `<tr class="${i === 4 ? 'tot' : ''}"><td>${esc(r[0])}</td><td class="n">${fm(r[1])}</td><td class="n">${fm(r[2])}</td></tr>`).join('')}</tbody></table>` : '')) + gpNoteHtml;
+
+  return `<div class="tw"${k === 'b' ? ' style="max-height:none"' : ''}><table><thead><tr>${H.map((h, i) => `<th title="${colLetter(i + 1)}">${esc(h)}</th>`).join('')}${manual ? `<th>${t('manual_on')}</th><th>${t('manual_rate')}<br>Octane</th><th>Diesel</th>` : ''}</tr>${subRow}</thead><tbody>${rows}${foot}</tbody></table></div>${extra}`;
+}
+
+async function pgReports() {
+  const v = $('#viewIn') || $('#view'); v.innerHTML = t('loading');
+  let d; try { d = await reportData(); } catch (e) { v.innerHTML = `<div class="card bad">${esc(e.message)}</div>`; return; }
+  const customSheets = (S.customSheets || []).filter(cs => cs.active !== false);
+  const validTabs = [...Calc.ORDER, ...customSheets.map(cs => 'custom_' + cs.id)];
+  if (!validTabs.includes(RP.tab)) RP.tab = 'p';
+  const isCustomTab = RP.tab.startsWith('custom_');
+  const activeCs = isCustomTab ? customSheets.find(cs => 'custom_' + cs.id === RP.tab) : null;
+
+  const M = d.M, model = Calc.sheetsModel(M, d.period), edit = RP.mode === 'month' && canEdit(), r = M.rates, op = M.opening, og = M.onGround, pa = M.prevAdj;
+  const fld = (lab, val, path, tk) => `<div><label>${t(lab)}</label><input ${tk ? 'type="text" inputmode="decimal" data-tk="1"' : 'type="number" step="any"'} data-path="${path}" value="${esc(tk ? tkVal(val) : (val ?? ''))}" ${edit ? '' : 'disabled'}></div>`;
+  v.innerHTML = `<div class="card"><div class="row"><div class="fit"><div class="seg"><button data-rm="day" class="${RP.mode === 'day' ? 'on' : ''}">${t('daily_mode')}</button><button data-rm="month" class="${RP.mode === 'month' ? 'on' : ''}">${t('single_month')}</button><button data-rm="range" class="${RP.mode === 'range' ? 'on' : ''}">${t('custom_range')}</button></div></div>
+   ${RP.mode === 'day' ? `<div class="fit"><input type="date" id="rd" value="${RP.day}"></div>` : RP.mode === 'month' ? `<div class="fit"><input type="month" id="ym" value="${YM}"></div>` : `<div class="fit"><input type="date" id="rf" value="${RP.from}"></div><div class="fit"><input type="date" id="rt" value="${RP.to}"></div><div class="fit"><button class="btn" id="rl">${t('load')}</button></div>`}
+   <div class="fit">${exportBtns()}</div><div class="fit muted" id="saveState" style="margin-left:auto;min-width:140px;text-align:right;white-space:nowrap;font-size:12px;padding-bottom:6px">${edit ? '' : (RP.mode !== 'month' ? t('range_ro') : t('view_only'))}</div></div>
+   <details id="rateSetup" class="mt" style="margin-bottom:0"><summary>${t('month_setup')}</summary><div class="grid g3 mt">
+   ${fld('oct_sell', r.octSell, 'rates.octSell')}${fld('dsl_sell', r.dslSell, 'rates.dslSell')}${fld('oct_buy', r.octBuy, 'rates.octBuy')}${fld('dsl_buy', r.dslBuy, 'rates.dslBuy')}
+   ${fld('open_oct', op.octane.ltr, 'opening.octane.ltr')}${fld('open_oct_r', op.octane.rate, 'opening.octane.rate')}${fld('open_dsl', op.diesel.ltr, 'opening.diesel.ltr')}${fld('open_dsl_r', op.diesel.rate, 'opening.diesel.rate')}
+   ${fld('po_charge', M.poCharge, 'poCharge', 1)}${fld('motor_cogs', M.motorCogs, 'motorCogs', 1)}${fld('ground_oct', og.octane, 'onGround.octane')}${fld('ground_dsl', og.diesel, 'onGround.diesel')}${fld('prev_oct', pa.octane, 'prevAdj.octane')}${fld('prev_dsl', pa.diesel, 'prevAdj.diesel')}</div></details></div>
+   <div class="tabs mt">${Calc.ORDER.map(k => `<button data-tab="${k}" class="${RP.tab === k ? 'on' : ''}">${esc(Calc.getTitle(k, S, lang))}</button>`).join('')}${customSheets.map(cs => `<button data-tab="custom_${esc(cs.id)}" class="${RP.tab === 'custom_' + cs.id ? 'on' : ''}">${esc(lang === 'bn' && cs.nameBn ? cs.nameBn : cs.name)}</button>`).join('')}</div>
+   ${RP.tab === 'm' ? `<p class="muted" style="margin-top:0">${t('manual_hint')}</p>` : ''}
+   ${RP.tab === 'g' && edit ? `<p class="muted" style="margin-top:0;font-size:12px">${lang === 'bn' ? 'যেকোনো হালকা বক্সে কাস্টম মান লিখতে পারেন (খালি রাখলে অটো সূত্রে ফিরে যাবে)।' : 'Click any editable cell to enter custom values; clear a cell to revert to the automatic formula.'}</p>` : ''}
+   <div id="sh">${activeCs ? '' : sheetTable(model, RP.tab, RP.tab === 'm')}</div>`;
+
+  $$('[data-rm]').forEach(b => b.onclick = () => { RP.mode = b.dataset.rm; pgReports(); });
+  $$('[data-tab]').forEach(b => b.onclick = () => { RP.tab = b.dataset.tab; pgReports(); });
+  const rd = $('#rd'); if (rd) rd.onchange = e => { if (e.target.value) { RP.day = e.target.value; pgReports(); } };
+  const ym = $('#ym'); if (ym) ym.onchange = async e => { if (e.target.value) { await loadMonth(e.target.value); pgReports(); } };
+  const rf = $('#rf'); if (rf) { rf.onchange = () => RP.from = rf.value; $('#rt').onchange = e => RP.to = e.target.value; $('#rl').onclick = pgReports; }
+
+  if (activeCs) {
+    renderCustomPolSheet(activeCs, M, d.period, edit);
+    bindExportBtns(RP.tab, true);
+    return;
+  }
+
+  const bindSh = () => {
+    $$('[data-mk]', $('#sh')).forEach(i => i.onchange = () => { const dd = i.dataset.md; MD.sales[dd] = MD.sales[dd] || {}; const k = i.dataset.mk; MD.sales[dd][k] = k === 'man' ? i.checked : (i.value === '' ? '' : +i.value); if (k !== 'man' && i.value !== '') MD.sales[dd].man = true; touch(); drawSh(); });
+    $$('[data-cl]', $('#sh')).forEach(i => {
+      i.oninput = () => { MD.closingOverride = MD.closingOverride || {}; MD.closingOverride[i.dataset.cl] = i.value === '' ? '' : +i.value; touch(); };
+      i.onchange = () => drawSh();
+    });
+    $$('[data-mc]', $('#sh')).forEach(i => {
+      i.oninput = () => { MD.motorClosing = parseTk(i.value); touch(); };
+      i.onchange = () => drawSh();
+    });
+    $$('[data-og]', $('#sh')).forEach(i => {
+      i.oninput = () => { MD.onGround = MD.onGround || {}; MD.onGround[i.dataset.og] = i.value === '' ? 0 : +i.value; touch(); };
+      i.onchange = () => drawSh();
+    });
+    $$('[data-pa]', $('#sh')).forEach(i => {
+      i.oninput = () => { MD.prevAdj = MD.prevAdj || {}; MD.prevAdj[i.dataset.pa] = i.value === '' ? 0 : +i.value; touch(); };
+      i.onchange = () => drawSh();
+    });
+    $$('[data-gs]', $('#sh')).forEach(i => {
+      i.oninput = () => { MD.gpShortage = MD.gpShortage || {}; MD.gpShortage[i.dataset.gs] = i.value === '' ? '' : +i.value; touch(); };
+      i.onchange = () => drawSh();
+    });
+    $$('[data-gc]', $('#sh')).forEach(i => {
+      i.oninput = () => {
+        MD.gpCustom = MD.gpCustom || {};
+        const key = i.dataset.gc;
+        const val = i.dataset.tk ? parseTk(i.value) : (i.value === '' ? '' : +i.value);
+        MD.gpCustom[key] = val;
+        if (key === 'poCharge' || key === 'shPoAmt') {
+          const other = key === 'poCharge' ? 'shPoAmt' : 'poCharge';
+          MD.gpCustom[other] = val;
+          MD.poCharge = val === '' ? 0 : +val;
+          const otherIn = $(`[data-gc="${other}"]`, $('#sh'));
+          if (otherIn) otherIn.value = i.value;
+          const topPo = $('[data-path="poCharge"]');
+          if (topPo) topPo.value = i.value;
+        }
+        if (i.dataset.lgs) {
+          MD.gpShortage = MD.gpShortage || {};
+          MD.gpShortage[i.dataset.lgs] = MD.gpCustom[key];
+        }
+        touch();
+      };
+      i.onchange = () => drawSh();
+    });
+  };
+  const drawSh = () => {
+    const sh = $('#sh');
+    if (!sh) return;
+    const winX = window.scrollX, winY = window.scrollY;
+    const oldTw = $('.tw', sh);
+    const twTop = oldTw ? oldTw.scrollTop : 0, twLeft = oldTw ? oldTw.scrollLeft : 0;
+    sh.style.minHeight = sh.offsetHeight + 'px';
+    sh.innerHTML = sheetTable(Calc.sheetsModel(MD, d.period), RP.tab, RP.tab === 'm');
+    bindSh();
+    const newTw = $('.tw', sh);
+    if (newTw) { newTw.scrollTop = twTop; newTw.scrollLeft = twLeft; }
+    sh.style.minHeight = '';
+    window.scrollTo(winX, winY);
+  };
+  bindSh();
+  $$('[data-path]').forEach(i => i.oninput = () => {
+    const path = i.dataset.path, p = path.split('.');
+    let o = MD; while (p.length > 1) o = o[p.shift()];
+    o[p[0]] = i.dataset.tk ? (parseTk(i.value) || 0) : (i.value === '' ? 0 : +i.value);
+    if (path === 'poCharge' && MD.gpCustom) { delete MD.gpCustom.poCharge; delete MD.gpCustom.shPoAmt; }
+    touch(); drawSh();
+  });
+  bindExportBtns(RP.tab, true);
+}
+if (!window._rateOutClick) {
+  window._rateOutClick = true;
+  document.addEventListener('click', e => { const rs = $('#rateSetup'); if (rs && rs.open && !e.target.closest('#rateSetup')) rs.open = false; });
+}
+
+/* ===== EXPORT / PRINT ===== */
+let EXC = null;
+const exportBtns = () => `<button class="btn" id="bx">${em('⬇ ')}${t('excel')}</button> <button class="btn" id="bw">${em('⬇ ')}${t('word')}</button> <button class="btn" id="bpdf">${em('📄 ')}${t('pdf')}</button> <button class="btn" id="bp">${em('🖨 ')}${t('print')}</button>`;
+const bindExportBtns = (k, fromReports) => {
+  $('#bx').onclick = () => directExport(k, 'excel', fromReports);
+  $('#bw').onclick = () => directExport(k, 'word', fromReports);
+  $('#bpdf').onclick = () => directExport(k, 'pdf', fromReports);
+  $('#bp').onclick = () => directPrint(k, fromReports);
+};
+
+function buildCustomSheetExportHtml(cs, M, pl) {
+  const cols = cs.columns || [];
+  const rowsData = (M.customSheets && Array.isArray(M.customSheets[cs.id])) ? M.customSheets[cs.id] : [];
+  const evalRows = rowsData.map((rObj, ri) => Calc.evalCustomRow(cols, rObj, ri + 5));
+  const sheetTitle = lang === 'bn' && cs.nameBn ? cs.nameBn : cs.name;
+  return `<section class="ps"><div class="ph1">${S.logo ? `<img class="p-logo" src="${esc(S.logo)}">` : ''}<div><b class="p-comp" style="font-size:16px">${esc(S.company)}</b><div><small class="p-addr">${esc(S.address || '')}</small></div></div></div><h2 class="p-title">${esc(sheetTitle)} — ${esc(pl)}</h2>
+  <table><thead><tr><th>#</th>${cols.map(c => `<th>${esc(c.title)}</th>`).join('')}</tr></thead><tbody>
+  ${rowsData.map((rObj, ri) => {
+    const vals = evalRows[ri];
+    return `<tr><td>${ri + 1}</td>${cols.map((col, ci) => {
+      const L = Calc.colIndexToLetter(ci + 1);
+      if (col.type === 'formula' || col.type === 'number') return `<td style="text-align:right">${fm(n(vals[L]))}</td>`;
+      return `<td>${esc(rObj[col.key] ?? '')}</td>`;
+    }).join('')}</tr>`;
+  }).join('')}
+  ${rowsData.length && cols.some(c => c.total) ? `<tr class="tot"><td></td>${cols.map((col, ci) => {
+    if (ci === 0) return `<td>${t('total')}</td>`;
+    if (!col.total) return '<td></td>';
+    const L = Calc.colIndexToLetter(ci + 1);
+    return `<td style="text-align:right">${fm(evalRows.reduce((a, v) => a + n(v[L]), 0))}</td>`;
+  }).join('')}</tr>` : ''}</tbody></table></section>`;
+}
+function directPrint(k, fromReports) {
+  let M, period;
+  if (fromReports && RP.mode === 'range') { M = RP.M; period = { from: RP.from, to: RP.to }; }
+  else if (fromReports && RP.mode === 'day') { M = RP.M; period = { from: RP.day, to: RP.day }; }
+  else { M = MD; period = YM; }
+  if (!M) return directExport(k, 'pdf', fromReports);
+  const pl = periodLabel(period);
+  let sheetHtml = '', sheetName = '';
+  if (String(k).startsWith('custom_')) {
+    const cs = (S.customSheets || []).find(x => 'custom_' + x.id === k);
+    if (!cs) return toast('Sheet not found', 1);
+    sheetName = lang === 'bn' && cs.nameBn ? cs.nameBn : cs.name;
+    sheetHtml = buildCustomSheetExportHtml(cs, M, pl);
+  } else {
+    const model = Calc.sheetsModel(M, period);
+    sheetName = Calc.getTitle(k, S, lang);
+    sheetHtml = buildSheetExportHtml(model, k, pl);
+  }
+  const orient = (k === 'b' || k === 'm') ? 'portrait' : 'landscape';
+  openSheetPrint(sheetHtml, orient, `${S.company || 'CSD'} - ${sheetName} - ${pl}`);
+}
+function buildSheetExportHtml(model, k, pl) {
+  const m = model[k], H = Calc.getHeads(k, S), sk = Calc.SUB_KEYS && Calc.SUB_KEYS[k], sheetTitle = Calc.getTitle(k, S, lang);
+  const keepCols = k === 'p' ? H.map((_, idx) => idx).filter(idx => idx < 14) : null;
+  const tr = (r, tag = 'td', colsIdx = null) => {
+    const idxs = colsIdx || (r.c || r).map((_, idx) => idx);
+    if (r.gap) return `<tr class="gap-row"><td colspan="${idxs.length}">&nbsp;</td></tr>`;
+    const arr = r.c || r;
+    return `<tr class="${r.tot ? 'tot' : r.sec ? 'bs-sec' : ''}">${idxs.map(i => {
+      const v = arr[i];
+      return tag === 'th' ? `<th>${esc(v)}</th>` : `<td style="${typeof v === 'number' ? 'text-align:right' : ''}">${typeof v === 'number' ? (i === 0 && k !== 'g' && k !== 's' && k !== 'b' ? v : fm(v)) : esc(v)}</td>`;
+    }).join('')}</tr>`;
+  };
+  const mainRows = k === 'g' ? m.rows.filter(r => r.x < 18) : m.rows;
+  const noteRows = k === 'g' ? m.rows.filter(r => r.x >= 19) : [];
+  const subRow = sk ? `<tr class="sub-k">${(keepCols || sk.map((_, idx) => idx)).map(i => `<th>${esc(sk[i])}</th>`).join('')}</tr>` : '';
+  const fmtAcct = v => { const x = +v || 0; if (Math.abs(x) < 0.005) return '-'; return x < 0 ? `(${fm(Math.abs(x))})` : fm(x); };
+  const boxHtml = box => `<table class="stock-extra-tbl" style="width:auto;min-width:250px;border:1.5px solid #000"><thead><tr><th>${esc(box.title)}</th><th>${esc(box.unit || 'Tk.')}</th></tr></thead><tbody>${box.rows.map(rw => `<tr class="${rw.type === 'tot' ? 'tot' : ''}"><td>${esc(rw.label)}</td><td style="text-align:right;font-weight:600">${fmtAcct(rw.val)}</td></tr>`).join('')}</tbody></table>`;
+  const noteHead = noteRows.filter(r => r.sec), noteBody = noteRows.filter(r => !r.sec);
+  const trNote = r => {
+    if (r.gap) return `<tr class="gap-row"><td colspan="4">&nbsp;</td></tr>`;
+    const arr = r.c || r;
+    return `<tr class="${r.tot ? 'tot' : r.sec ? 'bs-sec' : ''}">${[0, 2, 3, 5].map(i => { const v = arr[i]; return `<td style="${typeof v === 'number' ? 'text-align:right' : ''}">${typeof v === 'number' ? (i === 5 ? fm(v) : fmtAcct(v)) : esc(v)}</td>`; }).join('')}</tr>`;
+  };
+  const gpNoteHtml = noteRows.length ? `<div class="gp-note-wrap" style="margin-top:12px"><div style="font-weight:700;margin-bottom:4px;text-align:left">Note:</div><table class="gp-note-tbl" style="width:50%;margin:0">${noteHead.length ? `<thead>${noteHead.map(r => `<tr>${[0, 2, 3, 5].map(i => `<th style="text-align:center">${esc(r.c[i])}</th>`).join('')}</tr>`).join('')}</thead>` : ''}<tbody>${noteBody.map(trNote).join('')}</tbody></table></div>` : '';
+  const extraHtml = (m.extraBoxes ? `<div class="stock-extra-grid" style="display:flex;gap:28px;justify-content:center;margin-top:12px">${boxHtml(m.extraBoxes.diesel)}${boxHtml(m.extraBoxes.octane)}</div>`
+    : (m.extra ? `<table style="margin-top:10px;width:auto"><tbody>${m.extra.map(r => `<tr><td>${esc(r[0])}</td><td style="text-align:right">${fm(r[1])}</td><td style="text-align:right">${fm(r[2])}</td></tr>`).join('')}</tbody></table>` : '')) + gpNoteHtml;
+  return `<section class="ps"><div class="ph1">${S.logo ? `<img class="p-logo" src="${esc(S.logo)}">` : ''}<div><b class="p-comp" style="font-size:16px">${esc(S.company)}</b><div><small class="p-addr">${esc(S.address || '')}</small></div></div></div><h2 class="p-title">${esc(sheetTitle)} — ${esc(pl)}</h2>
+  <table><thead>${tr(H, 'th', keepCols)}${subRow}</thead><tbody>${mainRows.map(r => tr(r, 'td', keepCols)).join('')}${(m.foot || []).map(r => tr(r, 'td', keepCols)).join('')}</tbody></table>
+  ${extraHtml}</section>`;
+}
+async function directExport(k, action, fromReports) {
+  try {
+    let M, period;
+    if (fromReports && RP.mode === 'range') { M = RP.M; period = { from: RP.from, to: RP.to }; }
+    else if (fromReports && RP.mode === 'day') { M = RP.M; period = { from: RP.day, to: RP.day }; }
+    else { if (!MD || MDym !== YM) await loadMonth(YM); M = MD; period = YM; }
+    const pl = periodLabel(period);
+    const isCust = String(k).startsWith('custom_');
+    const cs = isCust ? (S.customSheets || []).find(x => 'custom_' + x.id === k) : null;
+    const sheetName = isCust ? (cs ? (lang === 'bn' && cs.nameBn ? cs.nameBn : cs.name) : k) : Calc.getTitle(k, S, lang);
+    if (action === 'pdf') {
+      const body = { sheet: k, M };
+      if (typeof period === 'string') body.ym = period; else { body.from = period.from; body.to = period.to; }
+      toast('PDF...');
+      const r = await fetch('/api/export-pdf', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + getToken() }, body: JSON.stringify(body) });
+      if (!r.ok) throw new Error((await r.json()).error || 'PDF failed');
+      triggerBlobDownload(await r.blob(), `${sheetName} - ${pl}.pdf`);
+      return;
+    }
+    if (action === 'word') {
+      const innerHtml = isCust ? (cs ? buildCustomSheetExportHtml(cs, M, pl) : '') : buildSheetExportHtml(Calc.sheetsModel(M, period), k, pl);
+      const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><style>@page WordSection1{size:297mm 210mm;mso-page-orientation:landscape;margin:10mm}div.WordSection1{page:WordSection1}table{font-size:9pt}body{font-family:Arial,sans-serif;font-size:12px}h1,h2,p{text-align:center;margin:2px 0}table{width:100%;border-collapse:collapse;margin-top:10px}th,td{border:1px solid #444;padding:4px 6px}th{background:#e8eefc;text-align:center}tr.tot td{font-weight:bold;background:#f1f5f9}tr.bs-sec td{font-weight:bold;background:#e6f4f1}tr.gap-row td{height:12px;border:none;background:transparent}.gp-note-tbl{width:50%;margin:0}</style></head><body><div class="WordSection1"><h1>${esc(S.company)}</h1><p>${esc(S.address || '')}</p><h2>${esc(sheetName)} — ${esc(pl)}</h2>${innerHtml.replace(/<section class="ps">[\s\S]*?<\/h2>/, '').replace(/<\/section>$/, '')}</div></body></html>`;
+      triggerBlobDownload(new Blob(['\ufeff' + html], { type: 'application/msword' }), `${sheetName} - ${pl}.doc`);
+      return;
+    }
+    if (action === 'excel') {
+      const ed = S.exportDefaults || {}, hc = {};
+      if (k === 'p') { hc.p = []; if (ed.hideDepot) hc.p.push(16); if (ed.hideLorry) hc.p.push(17); }
+      const body = { sheets: [k], hideCols: hc, hideRows: {}, M };
+      if (typeof period === 'string') body.ym = period; else { body.from = period.from; body.to = period.to; }
+      toast(t('downloading'));
+      const r = await fetch('/api/export', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + getToken() }, body: JSON.stringify(body) });
+      if (!r.ok) throw new Error((await r.json()).error || 'Export failed');
+      triggerBlobDownload(await r.blob(), `${sheetName} - ${pl}.xlsx`);
+    }
+  } catch (e) { toast(e.message, 1); }
+}
+async function openExport(sheets, action, fromReports) {
+  try {
+    let M, period;
+    if (fromReports && RP.mode === 'range') { M = RP.M; period = { from: RP.from, to: RP.to }; }
+    else if (fromReports && RP.mode === 'day') { M = RP.M; period = { from: RP.day, to: RP.day }; }
+    else { if (!MD || MDym !== YM) await loadMonth(YM); M = MD; period = YM; }
+    EXC = { M, period, model: Calc.sheetsModel(M, period) }; buildExportModal(sheets, action);
+  } catch (e) { toast(e.message, 1); }
+}
+function buildExportModal(sheets, action) {
+  const model = EXC.model, ed = S.exportDefaults || {}, st = {};
+  Calc.ORDER.forEach(k => st[k] = { on: sheets.includes(k), hc: new Set(), hr: new Set() });
+  if (ed.hideDepot) st.p.hc.add(15); if (ed.hideLorry) st.p.hc.add(16);
+  if (action === 'print') { st.p.hc.add(14); st.p.hc.add(15); st.p.hc.add(16); }
+  const body = () => `<div class="mh"><h3>${t('export_opts')} — ${action === 'excel' ? t('excel') : t('print')}</h3><button class="btn sm" id="xc">✕</button></div><p class="muted" style="margin-top:0">${t('export_hint')}</p>
+  <div class="row"><label class="chk fit"><input type="checkbox" id="xd" ${st.p.hc.has(15) ? 'checked' : ''}><span>${t('hide_depot')}</span></label><label class="chk fit"><input type="checkbox" id="xl" ${st.p.hc.has(16) ? 'checked' : ''}><span>${t('hide_lorry')}</span></label>
+  ${isAdmin() ? `<label class="chk fit"><input type="checkbox" id="xr"><span>${t('remember')}</span></label>` : ''}</div><div class="mt">
+  ${Calc.ORDER.map(k => `<details ${st[k].on ? 'open' : ''}><summary><label class="chk" style="display:inline-flex"><input type="checkbox" data-s="${k}" ${st[k].on ? 'checked' : ''}><span>${esc(Calc.getTitle(k, S, lang))}</span></label></summary>
+   <b>${t('columns')}</b> <button class="btn sm" data-ca="${k}">${t('all')}</button> <button class="btn sm" data-cn="${k}">${t('clear')}</button>
+   <div class="cols">${Calc.getHeads(k, S).map((h, i) => `<label class="chk"><input type="checkbox" data-c="${k}:${i}" ${st[k].hc.has(i) ? '' : 'checked'}><span>${esc(h)}</span></label>`).join('')}</div>
+   <b>${t('rows')}</b> <button class="btn sm" data-ra="${k}">${t('all')}</button> <button class="btn sm" data-rn="${k}">${t('clear')}</button>
+   <div class="cols">${model[k].rows.map(r => `<label class="chk"><input type="checkbox" data-r="${k}:${r.x}" ${st[k].hr.has(r.x) ? '' : 'checked'}><span>${esc(k === 'p' ? '#' + r.c[0] + ' ' + String(r.c[1]).slice(5) : (k === 'g' || k === 's') ? (r.c[0] || r.c[1] || 'row ' + r.x) : String(r.c[1]).slice(5))}</span></label>`).join('')}</div></details>`).join('')}</div>
+  <div class="row mt"><span class="muted">${action === 'excel' ? t('excel_note') : ''}</span><div class="fit"><button class="btn" id="xcl">${t('cancel')}</button> <button class="btn pri" id="xgo">${action === 'excel' ? '⬇ ' + t('do_excel') : '🖨 ' + t('do_print')}</button></div></div>`;
+  const m = modal(body(), true), sync = () => {
+    $$('[data-s]', m).forEach(i => st[i.dataset.s].on = i.checked);
+    $$('[data-c]', m).forEach(i => { const [k, c] = i.dataset.c.split(':'); i.checked ? st[k].hc.delete(+c) : st[k].hc.add(+c); });
+    $$('[data-r]', m).forEach(i => { const [k, r] = i.dataset.r.split(':'); i.checked ? st[k].hr.delete(+r) : st[k].hr.add(+r); });
+  };
+  const redraw = () => { m.innerHTML = `<div class="modal big">${body()}</div>`; wire(); };
+  const wire = () => {
+    $('#xc').onclick = $('#xcl').onclick = closeModal;
+    const dl = (id, ci) => $('#' + id).onchange = e => { sync(); e.target.checked ? st.p.hc.add(ci) : st.p.hc.delete(ci); redraw(); }; dl('xd', 15); dl('xl', 16);
+    $$('[data-ca]', m).forEach(b => b.onclick = () => { sync(); st[b.dataset.ca].hc.clear(); redraw(); }); $$('[data-cn]', m).forEach(b => b.onclick = () => { sync(); Calc.getHeads(b.dataset.cn, S).forEach((_, i) => st[b.dataset.cn].hc.add(i)); redraw(); });
+    $$('[data-ra]', m).forEach(b => b.onclick = () => { sync(); st[b.dataset.ra].hr.clear(); redraw(); }); $$('[data-rn]', m).forEach(b => b.onclick = () => { sync(); model[b.dataset.rn].rows.forEach(r => st[b.dataset.rn].hr.add(r.x)); redraw(); });
+    $('#xgo').onclick = async () => {
+      sync(); const keys = Calc.ORDER.filter(k => st[k].on); if (!keys.length) return toast('Select a sheet', 1);
+      if ($('#xr') && $('#xr').checked) api('settings', { method: 'PUT', body: { exportDefaults: { hideDepot: st.p.hc.has(15), hideLorry: st.p.hc.has(16) } } }).then(s => S = { ...S, ...s }).catch(() => { });
+      if (action === 'print') return doPrint(keys, st);
+      const hc = {}, hr = {}; keys.forEach(k => { hc[k] = [...st[k].hc].map(i => i + 1); hr[k] = [...st[k].hr]; });
+      const body = { sheets: keys, hideCols: hc, hideRows: hr, M: EXC.M }; if (typeof EXC.period === 'string') body.ym = EXC.period; else { body.from = EXC.period.from; body.to = EXC.period.to; }
+      try {
+        toast(t('downloading')); const r = await fetch('/api/export', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + getToken() }, body: JSON.stringify(body) });
+        if (!r.ok) throw new Error((await r.json()).error || 'Export failed'); triggerBlobDownload(await r.blob(), 'CSD-Audit.xlsx'); closeModal();
+      } catch (e) { toast(e.message, 1); }
+    };
+  }; wire();
+}
+function periodLabel(p) { return typeof p === 'string' ? new Date(p + '-01T00:00:00Z').toLocaleString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' }) : p.from + ' → ' + p.to; }
+function doPrint(keys, st) {
+  const model = EXC.model, pl = periodLabel(EXC.period);
+  const html = keys.map(k => {
+    const H = Calc.getHeads(k, S), keep = H.map((_, i) => i).filter(i => !st[k].hc.has(i)), m = model[k];
+    const tr = (c, tag = 'td', idxs = keep) => `<tr>${idxs.map(i => { const v = c[i]; return tag === 'th' ? `<th>${esc(v)}</th>` : `<td style="${typeof v === 'number' ? 'text-align:right' : ''}">${typeof v === 'number' ? (i === 0 && k !== 'g' && k !== 's' ? v : fm(v)) : esc(v)}</td>`; }).join('')}</tr>`;
+    const fmtAcct = v => { const x = +v || 0; if (Math.abs(x) < 0.005) return '-'; return x < 0 ? `(${fm(Math.abs(x))})` : fm(x); };
+    const boxHtml = box => `<table class="stock-extra-tbl" style="width:auto;min-width:250px;border:1.5px solid #000"><thead><tr><th>${esc(box.title)}</th><th>${esc(box.unit || 'Tk.')}</th></tr></thead><tbody>${box.rows.map(rw => `<tr class="${rw.type === 'tot' ? 'tot' : ''}"><td>${esc(rw.label)}</td><td style="text-align:right;font-weight:600">${fmtAcct(rw.val)}</td></tr>`).join('')}</tbody></table>`;
+    const mainRows = (k === 'g' ? m.rows.filter(r => r.x < 18) : m.rows).filter(r => !st[k].hr.has(r.x));
+    const noteRows = k === 'g' ? m.rows.filter(r => r.x >= 19 && !st[k].hr.has(r.x)) : [];
+    const noteHead = noteRows.filter(r => r.sec), noteBody = noteRows.filter(r => !r.sec);
+    const gpNoteHtml = noteRows.length ? `<div class="gp-note-wrap" style="margin-top:12px"><div style="font-weight:700;margin-bottom:4px;text-align:left">Note:</div><table class="gp-note-tbl" style="width:50%;margin:0">${noteHead.length ? `<thead>${noteHead.map(r => `<tr>${[0, 2, 3, 5].map(i => `<th style="text-align:center">${esc(r.c[i])}</th>`).join('')}</tr>`).join('')}</thead>` : ''}<tbody>${noteBody.map(r => r.gap ? `<tr class="gap-row"><td colspan="4">&nbsp;</td></tr>` : `<tr class="${r.tot ? 'tot' : r.sec ? 'bs-sec' : ''}">${[0, 2, 3, 5].map(i => { const v = r.c[i]; return `<td style="${typeof v === 'number' ? 'text-align:right' : ''}">${typeof v === 'number' ? (i === 5 ? fm(v) : fmtAcct(v)) : esc(v)}</td>`; }).join('')}</tr>`).join('')}</tbody></table></div>` : '';
+    const extraHtml = (m.extraBoxes ? `<div class="stock-extra-grid" style="display:flex;gap:28px;justify-content:center;margin-top:12px">${boxHtml(m.extraBoxes.diesel)}${boxHtml(m.extraBoxes.octane)}</div>`
+      : (m.extra ? `<table style="margin-top:10px;width:auto"><tbody>${m.extra.map(r => `<tr><td>${r[0]}</td><td style="text-align:right">${fm(r[1])}</td><td style="text-align:right">${fm(r[2])}</td></tr>`).join('')}</tbody></table>` : '')) + gpNoteHtml;
+    return `<section class="ps"><div class="ph1">${S.logo ? `<img class="p-logo" src="${esc(S.logo)}">` : ''}<div><b class="p-comp" style="font-size:16px">${esc(S.company)}</b><div><small class="p-addr">${esc(S.address || '')}</small></div></div></div><h2 class="p-title">${esc(Calc.getTitle(k, S, lang))} — ${esc(pl)}</h2>
+    <table><thead>${tr(H, 'th')}</thead><tbody>${mainRows.map(r => r.gap ? `<tr class="gap-row"><td colspan="${keep.length}">&nbsp;</td></tr>` : tr(r.c)).join('')}${(m.foot || []).map(r => tr(r.c)).join('')}</tbody></table>
+    ${extraHtml}</section>`;
+  }).join('');
+  openSheetPrint(html, 'landscape', `${S.company || 'CSD'} - POL State - ${pl}`);
+}
+function printLetter() {
+  printHtml(`<div class="paper" style="${paperStyle(LT)}">${paperInner(LT)}</div>`, 'portrait', '12mm');
+}
+async function letterPdf() {
+  const name = `${LT.docNo || LT.docType || 'document'}.pdf`;
+  if (!window.html2pdf) { toast(lang === 'bn' ? 'PDF লাইব্রেরি লোড হয়নি, প্রিন্ট ভিউ খুলছে' : 'PDF library not loaded, opening print view', 1); return printLetter(); }
+  const wrap = document.createElement('div');
+  wrap.style.cssText = 'position:fixed;left:-10000px;top:0;width:794px;background:#fff';
+  wrap.innerHTML = `<div class="paper" style="box-shadow:none;margin:0;width:794px;min-height:0;padding:50px 60px;${paperStyle(LT)}">${paperInner(LT)}</div>`;
+  document.body.appendChild(wrap);
+  toast(t('downloading') || 'PDF...');
+  try {
+    if (document.fonts) await document.fonts.ready;
+    await html2pdf().set({
+      margin: [8, 8, 8, 8], filename: name,
+      image: { type: 'jpeg', quality: 0.98 },
+      html2canvas: { scale: 2, useCORS: true, backgroundColor: '#ffffff', windowWidth: 794 },
+      jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' },
+      pagebreak: { mode: ['css', 'legacy'] }
+    }).from(wrap.firstElementChild).save();
+    toast(t('saved_ok'));
+  } catch (e) {
+    console.warn('PDF error', e);
+    toast(lang === 'bn' ? 'PDF হয়নি, প্রিন্ট ভিউ খুলছে' : 'PDF failed, opening print view', 1);
+    printLetter();
+  } finally { wrap.remove(); }
+}
+function printHtml(html, orient, margin = '10mm') {
+  $('#printArea').innerHTML = html; $('#pageStyle').textContent = `@page{size:A4 ${orient};margin:${margin}}`; closeModal();
+  const imgs = $$('#printArea img'); Promise.all(imgs.map(i => i.complete ? 1 : new Promise(r => { i.onload = i.onerror = r; }))).then(() => setTimeout(() => window.print(), 150));
+}
+
+/* ===== MANAGEMENT & STAFFS (with Serial Reordering) ===== */
+let STAFF = [], SQ = '', SR = '';
+const initials = nm => esc((nm || '?').split(/\s+/).map(w => w[0]).join('').slice(0, 2).toUpperCase());
+async function moveStaff(idx, dir) {
+  const target = idx + dir;
+  if (target < 0 || target >= STAFF.length) return;
+  const ids = STAFF.map(s => s.id);
+  [ids[idx], ids[target]] = [ids[target], ids[idx]];
+  try { STAFF = await api('staff/reorder', { method: 'POST', body: { ids } }); toast(t('saved_ok')); pgStaff(); } catch (e) { toast(e.message, 1); }
+}
+let MG_TAB = 'staff'; // 'staff' | 'users'
+let ADMIN_MASTER_UNLOCKED = false;
+
+async function pgStaff() {
+  const v = $('#viewIn') || $('#view');
+  v.innerHTML = `<div class="row" style="margin-bottom:14px;align-items:center;justify-content:space-between">
+    <div class="tabs" style="margin:0">
+      <button data-mtab="staff" class="${MG_TAB === 'staff' ? 'on' : ''}">${t('staff_tab')}</button>
+      <button data-mtab="users" class="${MG_TAB === 'users' ? 'on' : ''}">${t('users_tab')}</button>
+    </div>
+    ${isAdmin() ? `<div class="fit">
+      ${ADMIN_MASTER_UNLOCKED ? `<span class="pill ok" style="padding:6px 12px;font-size:12px;margin-right:6px">${em('🛡️ ')}${lang === 'bn' ? 'অ্যাডমিন পারমিশন আনলকড' : 'Admin Master Unlocked'}</span><button class="btn sm" id="btnRelockAdmin">${lang === 'bn' ? 'লক করুন' : 'Lock'}</button>` : `<button class="btn sm pri" id="btnAdminPerm" style="background:#4f46e5;color:#fff">${em('🛡️ ')}${t('admin_perm')}</button>`}
+    </div>` : ''}
+  </div>
+  <div id="mgBody"></div>
+  <p class="muted" style="margin-top:12px;font-size:12px">${t('role_help')}</p>`;
+  
+  $$('[data-mtab]').forEach(b => b.onclick = () => { MG_TAB = b.dataset.mtab; pgStaff(); });
+  const ap = $('#btnAdminPerm');
+  if (ap) ap.onclick = () => promptAdminPermission();
+  const rl = $('#btnRelockAdmin');
+  if (rl) rl.onclick = () => { ADMIN_MASTER_UNLOCKED = false; toast(lang === 'bn' ? 'অ্যাডমিন পারমিশন লক করা হয়েছে' : 'Admin permission locked'); pgStaff(); };
+  
+  if (MG_TAB === 'staff') return renderStaffTab($('#mgBody'));
+  return renderUsersTab($('#mgBody'));
+}
+
+function promptAdminPermission() {
+  const m = modal(`<div class="mh"><h3>${em('🛡️ ')}${t('admin_perm')}</h3><button class="btn sm" id="apc">✕</button></div>
+    <p class="muted" style="margin:0 0 10px">${lang === 'bn' ? 'মাস্টার কন্ট্রোল আনলক করতে আপনার অ্যাডমিন পাসওয়ার্ড দিন:' : 'Enter your Admin Password to unlock master controls:'}</p>
+    <div class="mt"><label>${t('password')}</label><input type="password" id="apPass" autofocus autocomplete="current-password"></div>
+    <div class="row mt" style="justify-content:flex-end"><button class="btn" id="apCn">${t('cancel')}</button> <button class="btn pri" id="apOk">${t('submit') || 'Unlock'}</button></div>`);
+  $('#apc', m).onclick = $('#apCn', m).onclick = closeModal;
+  const submit = async () => {
+    const pw = $('#apPass', m).value;
+    if (!pw) return toast(t('password'), 1);
+    try {
+      await api('admin/verify', { method: 'POST', body: { password: pw } });
+      ADMIN_MASTER_UNLOCKED = true;
+      closeModal();
+      toast(lang === 'bn' ? 'অ্যাডমিন মাস্টার পারমিশন আনলক হয়েছে!' : 'Admin master permission unlocked!');
+      pgStaff();
+    } catch (e) {
+      toast(e.message || 'Incorrect Admin Password', 1);
+    }
+  };
+  $('#apOk', m).onclick = submit;
+  $('#apPass', m).onkeydown = e => { if (e.key === 'Enter') submit(); };
+}
+
+async function renderUsersTab(sb) {
+  if (!isAdmin()) {
+    sb.innerHTML = `<div class="card muted" style="padding:20px;text-align:center">${t('admin_only')}</div>`;
+    return;
+  }
+  const [us, staffList] = await Promise.all([
+    api('users'),
+    api('staff').catch(() => [])
+  ]);
+  
+  const roleOpts = ['admin', 'moderator', 'view'];
+  const roleLabel = r => t('role_' + (r === 'admin' || r === 'moderator' || r === 'view' ? r : 'view')) || r;
+  const normRole = r => (r === 'staff' || r === 'ithead' || r === 'management') ? 'moderator' : (r === 'admin' ? 'admin' : 'view');
+
+  const getStaffObj = (code) => staffList.find(s => s.code && s.code === code);
+
+  const photoAvatar = (u) => {
+    const st = getStaffObj(u.staffCode);
+    if (st && st.photo) {
+      return `<img class="av sm" src="${esc(st.photo)}" title="${esc(st.name)} (${esc(st.code)})" style="width:32px;height:32px;object-fit:cover;border-radius:50%;margin-right:8px;vertical-align:middle;display:inline-block">`;
+    }
+    const init = (u.name || '?')[0].toUpperCase();
+    return `<div class="av sm" style="width:32px;height:32px;border-radius:50%;background:var(--pri);color:#fff;display:inline-flex;align-items:center;justify-content:center;font-weight:700;font-size:13px;margin-right:8px;vertical-align:middle">${esc(init)}</div>`;
+  };
+
+  const codeSelect = (u) => `<select data-usc="${u.id}" style="font-size:12px;padding:3px 6px;max-width:130px">
+    <option value="">-- Code --</option>
+    ${staffList.map(s => `<option value="${esc(s.code)}" ${s.code === u.staffCode ? 'selected' : ''}>${esc(s.code)} (${esc(s.name)})</option>`).join('')}
+  </select>`;
+
+  if (ADMIN_MASTER_UNLOCKED) {
+    sb.innerHTML = `
+      <div class="row" style="margin-bottom:12px;align-items:center;justify-content:space-between">
+        <p class="muted" style="font-size:12px;margin:0">${em('🔓 ')}${lang === 'bn' ? 'অ্যাডমিন মাস্টার আনলকড: নাম, ইউজারনেম, ইমেইল, পাসওয়ার্ড ও রোল সরাসরি সম্পাদনযোগ্য।' : 'Admin Master Unlocked: Full control to edit Name, Username, Email, Role, Password & Staff Code.'}</p>
+        <button class="btn pri sm" id="btnCreateUser">＋ ${t('create_user')}</button>
+      </div>
+      <div class="tw"><table><thead><tr>
+        <th>${t('staff_code')}</th>
+        <th>${t('name')}</th>
+        <th>${t('username')}</th>
+        <th>${t('email')}</th>
+        <th>${t('password')}</th>
+        <th>${t('role')}</th>
+        <th>${t('approved')}</th>
+        <th></th>
+      </tr></thead><tbody>
+      ${us.map(u => `<tr data-uid="${u.id}">
+        <td>${codeSelect(u)}</td>
+        <td style="white-space:nowrap">${photoAvatar(u)}<input data-mfield="${u.id}:name" value="${esc(u.name)}" style="width:130px;display:inline-block"></td>
+        <td><input data-mfield="${u.id}:username" value="${esc(u.username)}" style="width:110px"></td>
+        <td><input data-mfield="${u.id}:email" value="${esc(u.email)}" style="width:150px"></td>
+        <td><input data-mfield="${u.id}:password" value="" style="width:110px" placeholder="${t('password')}"></td>
+        <td><select data-mfield="${u.id}:role">${roleOpts.map(r => `<option value="${r}" ${r === normRole(u.role) ? 'selected' : ''}>${roleLabel(r)}</option>`).join('')}</select></td>
+        <td><input type="checkbox" data-mchk="${u.id}:approved" ${u.approved ? 'checked' : ''}></td>
+        <td style="white-space:nowrap">
+          <button class="btn sm pri" data-msave="${u.id}">${t('save')}</button>
+          ${u.id !== ME.id ? `<button class="btn sm danger" data-ud="${u.id}">${t('del')}</button>` : ''}
+        </td>
+      </tr>`).join('')}
+      </tbody></table></div>`;
+
+    const cuBtn = $('#btnCreateUser');
+    if (cuBtn) cuBtn.onclick = () => createUserModal(staffList, sb);
+
+    $$('[data-msave]', sb).forEach(btn => btn.onclick = async () => {
+      const uid = btn.dataset.msave;
+      const name = $(`[data-mfield="${uid}:name"]`, sb).value.trim();
+      const username = $(`[data-mfield="${uid}:username"]`, sb).value.trim();
+      const email = $(`[data-mfield="${uid}:email"]`, sb).value.trim();
+      const password = $(`[data-mfield="${uid}:password"]`, sb).value;
+      const role = $(`[data-mfield="${uid}:role"]`, sb).value;
+      const approved = $(`[data-mchk="${uid}:approved"]`, sb).checked;
+      const staffCode = $(`[data-usc="${uid}"]`, sb).value;
+      try {
+        await api('users/' + uid, { method: 'PUT', body: { name, username, email, password, role, approved, staffCode } });
+        toast(t('saved_ok'));
+        renderUsersTab(sb);
+      } catch (e) { toast(e.message, 1); }
+    });
+
+  } else {
+    const pending = us.filter(u => !u.approved);
+    const approved = us.filter(u => u.approved);
+    const rowActions = u => `<button class="btn sm" data-pw="${u.id}">${em('🔑 ')}${lang === 'bn' ? 'পাসওয়ার্ড' : 'Password'}</button> ${u.id !== ME.id ? `<button class="btn sm danger" data-ud="${u.id}">${t('del')}</button>` : ''}`;
+
+    sb.innerHTML = `
+      <p class="muted" style="font-size:12px;margin:0 0 12px">${em('🔒 ')}${lang === 'bn' ? 'পাসওয়ার্ড এনক্রিপ্টেড থাকে — দেখা যায় না। অ্যাডমিন নতুন পাসওয়ার্ড সেট করতে পারে।' : 'Passwords are encrypted and cannot be viewed. Admin can set a new password.'}</p>
+      ${pending.length ? `<h4 style="margin:0 0 8px">${t('pending_users')} (${pending.length})</h4>
+      <div class="tw" style="margin-bottom:18px"><table><thead><tr><th>${t('staff_code')}</th><th>${t('name')}</th><th>${t('username')}</th><th>${t('email')}</th><th>${t('role')}</th><th></th></tr></thead><tbody>
+      ${pending.map(u => `<tr>
+        <td>${codeSelect(u)}</td>
+        <td>${photoAvatar(u)}<b>${esc(u.name)}</b></td>
+        <td><b>${esc(u.username)}</b></td>
+        <td>${esc(u.email)}</td>
+        <td><select data-ur="${u.id}">${roleOpts.map(r => `<option value="${r}" ${r === normRole(u.role) ? 'selected' : ''}>${roleLabel(r)}</option>`).join('')}</select></td>
+        <td style="white-space:nowrap"><button class="btn sm pri" data-ua="${u.id}">${t('approve')}</button> <button class="btn sm" data-pw="${u.id}">${em('🔑')}</button> <button class="btn sm danger" data-ud="${u.id}">${t('del')}</button></td></tr>`).join('')}
+      </tbody></table></div>` : ''}
+      <h4 style="margin:0 0 8px">${t('all_users')}</h4>
+      <div class="tw"><table><thead><tr><th>${t('staff_code')}</th><th>${t('name')}</th><th>${t('username')}</th><th>${t('email')}</th><th>${t('role')}</th><th>${t('approved')}</th><th></th></tr></thead><tbody>
+      ${approved.map(u => `<tr>
+        <td>${codeSelect(u)}</td>
+        <td>${photoAvatar(u)}<b>${esc(u.name)}</b></td>
+        <td><b>${esc(u.username)}</b></td>
+        <td>${esc(u.email)}</td>
+        <td><select data-ur="${u.id}" ${u.id === ME.id ? 'disabled' : ''}>${roleOpts.map(r => `<option value="${r}" ${r === normRole(u.role) ? 'selected' : ''}>${roleLabel(r)}</option>`).join('')}</select></td>
+        <td>✓</td>
+        <td style="white-space:nowrap">${rowActions(u)}</td></tr>`).join('')}
+      </tbody></table></div>`;
+  }
+
+  $$('[data-usc]', sb).forEach(s => s.onchange = async () => {
+    try {
+      await api('users/' + s.dataset.usc, { method: 'PUT', body: { staffCode: s.value } });
+      toast(t('saved_ok'));
+      renderUsersTab(sb);
+    } catch (e) { toast(e.message, 1); }
+  });
+
+  $$('[data-ur]', sb).forEach(s => s.onchange = async () => {
+    try { await api('users/' + s.dataset.ur, { method: 'PUT', body: { role: s.value } }); toast(t('saved_ok')); } catch (e) { toast(e.message, 1); renderUsersTab(sb); }
+  });
+  $$('[data-ua]', sb).forEach(b => b.onclick = async () => {
+    try { await api('users/' + b.dataset.ua + '/approve', { method: 'POST' }); toast(t('saved_ok')); pgStaff(); } catch (e) { toast(e.message, 1); }
+  });
+  $$('[data-ud]', sb).forEach(b => b.onclick = async () => {
+    if (!(await uiConfirm(t('confirm_del')))) return;
+    try { await api('users/' + b.dataset.ud, { method: 'DELETE' }); toast(t('saved_ok')); pgStaff(); } catch (e) { toast(e.message, 1); }
+  });
+  $$('[data-pw]', sb).forEach(b => b.onclick = () => {
+    const u = us.find(x => x.id === b.dataset.pw);
+    const m = modal(`<div class="mh"><h3>${em('🔑 ')}${lang === 'bn' ? 'পাসওয়ার্ড সেট করুন' : 'Set Password'}</h3><button class="btn sm" id="pwc">✕</button></div>
+      <p class="muted" style="margin:0 0 10px"><b>${esc(u.name)}</b> (@${esc(u.username)})</p>
+      <div class="mt"><label>${lang === 'bn' ? 'নতুন পাসওয়ার্ড (কমপক্ষে ৬ অক্ষর)' : 'New password (min 6 chars)'}</label><input type="text" id="pwn" autocomplete="new-password"></div>
+      <div class="mt"><label>${lang === 'bn' ? 'আবার লিখুন' : 'Confirm'}</label><input type="text" id="pwf" autocomplete="new-password"></div>
+      <div class="row mt" style="justify-content:flex-end"><button class="btn" id="pwcn">${t('cancel')}</button> <button class="btn pri" id="pwsv">${t('save')}</button></div>`);
+    $('#pwc', m).onclick = $('#pwcn', m).onclick = closeModal;
+    $('#pwsv', m).onclick = async () => {
+      const p1 = $('#pwn', m).value, p2 = $('#pwf', m).value;
+      if (p1.length < 6) return toast(lang === 'bn' ? 'কমপক্ষে ৬ অক্ষর' : 'Min 6 characters', 1);
+      if (p1 !== p2) return toast(lang === 'bn' ? 'পাসওয়ার্ড মেলেনি' : 'Passwords do not match', 1);
+      try { await api('users/' + u.id, { method: 'PUT', body: { password: p1 } }); closeModal(); toast(t('saved_ok')); } catch (e) { toast(e.message, 1); }
+    };
+  });
+}
+
+function createUserModal(staffList, sb) {
+  const m = modal(`<div class="mh"><h3>＋ ${t('create_user')}</h3><button class="btn sm" id="cuc">✕</button></div>
+    <div class="grid g2 mt">
+      <div><label>${t('fullname')}</label><input id="cuName" placeholder="Full Name"></div>
+      <div><label>${t('username')}</label><input id="cuUser" placeholder="username"></div>
+      <div><label>${t('email')}</label><input id="cuEmail" type="email" placeholder="user@example.com"></div>
+      <div><label>${t('password')}</label><input id="cuPass" type="text" placeholder="Password (min 6 chars)"></div>
+      <div><label>${t('role')}</label><select id="cuRole"><option value="admin">Admin</option><option value="moderator">Moderator</option><option value="view" selected>View Only</option></select></div>
+      <div><label>${t('staff_code')}</label><select id="cuCode"><option value="">-- Select Code --</option>${staffList.map(s => `<option value="${esc(s.code)}">${esc(s.code)} (${esc(s.name)})</option>`).join('')}</select></div>
+    </div>
+    <label class="chk mt"><input type="checkbox" id="cuApp" checked><span>${t('approved')}</span></label>
+    <div class="row mt" style="justify-content:flex-end;gap:8px"><button class="btn" id="cuCn">${t('cancel')}</button> <button class="btn pri" id="cuSv">${t('save')}</button></div>`);
+  $('#cuc', m).onclick = $('#cuCn', m).onclick = closeModal;
+  $('#cuSv', m).onclick = async () => {
+    const name = $('#cuName', m).value.trim();
+    const username = $('#cuUser', m).value.trim();
+    const email = $('#cuEmail', m).value.trim();
+    const password = $('#cuPass', m).value;
+    const role = $('#cuRole', m).value;
+    const staffCode = $('#cuCode', m).value;
+    const approved = $('#cuApp', m).checked;
+    if (!name || !username || !email || !password) return toast('Please fill all required fields', 1);
+    try {
+      await api('admin/create-user', { method: 'POST', body: { name, username, email, password, role, staffCode, approved } });
+      closeModal();
+      toast(t('saved_ok'));
+      renderUsersTab(sb);
+    } catch (e) { toast(e.message, 1); }
+  };
+}
+
+async function renderStaffTab(sb) {
+  STAFF = await api('staff'); const roles = [...new Set([...(S.staffRoles || []), ...STAFF.map(x => x.designation).filter(Boolean)])];
+  const filtered = !SR && !SQ;
+  const list = STAFF.map((x, idx) => ({ ...x, _idx: idx })).filter(x => (!SR || x.designation === SR) && (!SQ || JSON.stringify(x).toLowerCase().includes(SQ.toLowerCase())));
+  sb.innerHTML = `<div class="row" style="margin-bottom:14px"><div><input id="sq" placeholder="${t('search_ph')}" value="${esc(SQ)}"></div><div><select id="sr"><option value="">${t('all_roles')}</option>${roles.map(r => `<option ${r === SR ? 'selected' : ''}>${esc(r)}</option>`).join('')}</select></div>
+  ${isAdmin() ? `<div class="fit"><button class="btn pri" id="sa">＋ ${t('staff_add')}</button></div>` : ''}</div>
+  <div class="tw"><table><thead><tr>
+    <th>${t('serial')}</th>
+    <th>${t('staff_code')}</th>
+    <th>${t('photo')}</th>
+    <th>${t('name')}</th>
+    <th>${t('designation')}</th>
+    <th>${t('phone')}</th>
+    <th>${t('address')}</th>
+    <th>${t('more_info')}</th>
+    ${isAdmin() ? `<th>${t('actions')}</th>` : ''}
+  </tr></thead><tbody>
+  ${list.map(x => `<tr>
+    <td><b>${x.order || (x._idx + 1)}</b> ${isAdmin() && filtered ? `<button class="btn sm" data-up="${x._idx}" ${x._idx === 0 ? 'disabled' : ''}>▲</button> <button class="btn sm" data-dn="${x._idx}" ${x._idx === STAFF.length - 1 ? 'disabled' : ''}>▼</button>` : ''}</td>
+    <td><b class="pill" style="background:var(--hov);color:var(--pri);font-weight:700">${esc(x.code || ('CSD-FS-A' + (x.order || (x._idx + 1))))}</b></td>
+    <td>${x.photo ? `<img class="ph" src="${esc(x.photo)}">` : `<div class="ph">${initials(x.name)}</div>`}</td>
+    <td><b>${esc(x.name)}</b><br><small class="muted">${esc(x.email || '')}</small></td>
+    <td><span class="pill">${esc(x.designation)}</span></td><td>${esc(x.phone)}</td><td style="white-space:normal;min-width:160px">${esc(x.address)}</td>
+    <td style="white-space:normal">${(x.extra || []).map(e => `<div><span class="muted">${esc(e.k)}:</span> ${esc(e.v)}</div>`).join('')}</td>
+    ${isAdmin() ? `<td><button class="btn sm" data-e="${x.id}">${t('edit')}</button> <button class="btn sm danger" data-d="${x.id}">${t('del')}</button></td>` : ''}</tr>`).join('') || `<tr><td colspan="9" class="muted" style="text-align:center;padding:30px">${t('no_staff')}</td></tr>`}</tbody></table></div>`;
+  $('#sq').oninput = e => { SQ = e.target.value; clearTimeout(pgStaff.t); pgStaff.t = setTimeout(() => { pgStaff().then(() => { const q = $('#sq'); if (q) { q.focus(); q.setSelectionRange(99, 99); } }); }, 300); };
+  $('#sr').onchange = e => { SR = e.target.value; pgStaff(); };
+  const sa = $('#sa'); if (sa) sa.onclick = () => staffForm({});
+  $$('[data-up]').forEach(b => b.onclick = () => moveStaff(+b.dataset.up, -1));
+  $$('[data-dn]').forEach(b => b.onclick = () => moveStaff(+b.dataset.dn, 1));
+  $$('[data-e]').forEach(b => b.onclick = () => staffForm(STAFF.find(x => x.id === b.dataset.e)));
+  $$('[data-d]').forEach(b => b.onclick = async () => { if (await uiConfirm(t('confirm_del'))) { await api('staff/' + b.dataset.d, { method: 'DELETE' }); pgStaff(); } });
+}
+
+function staffForm(x) {
+  const defaultCode = x.code || ('CSD-FS-A' + (x.order || (STAFF.length + 1)));
+  const F = JSON.parse(JSON.stringify({ code: defaultCode, extra: [], ...x })), roles = [...new Set([...(S.staffRoles || []), ...STAFF.map(s => s.designation).filter(Boolean)])];
+  const m = modal(`<div class="mh"><h3>${x.id ? t('staff_edit') : t('staff_add')}</h3><button class="btn sm" id="c">✕</button></div>
+  <div class="grid g2">
+    <div><label>${t('staff_code')}</label><input id="fc" value="${esc(F.code || '')}" placeholder="CSD-FS-A1"></div>
+    <div><label>${t('name')}</label><input id="fn" value="${esc(F.name || '')}"></div>
+    <div><label>${t('designation')}</label><input id="fd" list="rl" value="${esc(F.designation || '')}"><datalist id="rl">${roles.map(r => `<option value="${esc(r)}">`).join('')}</datalist></div>
+    <div><label>${t('phone')}</label><input id="fp" value="${esc(F.phone || '')}"></div>
+    <div><label>${t('email')}</label><input id="fe" value="${esc(F.email || '')}"></div>
+    <div><label>${t('serial')}</label><input id="fo" type="number" min="1" value="${esc(F.order || (STAFF.length + 1))}"></div>
+  </div>
+  <div class="mt"><label>${t('address')}</label><textarea id="fa" style="min-height:60px">${esc(F.address || '')}</textarea></div>
+  <div class="grid g3 mt">${imgField(t('photo'), F, 'photo', { max: 500 })}${imgField(t('signature'), F, 'signature', { max: 600 })}${imgField(t('stamp'), F, 'stamp', { max: 600 })}</div>
+  <h4 style="margin:18px 0 6px">${t('more_info')}</h4><div id="ex"></div><button class="btn sm mt" id="ax">＋ ${t('add_info')}</button>
+  <div class="row mt" style="justify-content:flex-end"><div class="fit"><button class="btn" id="c2">${t('cancel')}</button> <button class="btn pri" id="sv">${t('save')}</button></div></div>`, true);
+  const sync = () => { F.extra = $$('.xr', m).map(r => ({ k: $('[data-x=k]', r).value, v: $('[data-x=v]', r).value })); };
+  const drawEx = () => { $('#ex').innerHTML = F.extra.map((e, i) => `<div class="row xr" style="margin-bottom:6px"><div><input data-x="k" placeholder="${t('info_label')}" value="${esc(e.k)}"></div><div><input data-x="v" placeholder="${t('info_value')}" value="${esc(e.v)}"></div><div class="fit"><button class="btn sm danger" data-rx="${i}">✕</button></div></div>`).join(''); $$('[data-rx]', m).forEach(b => b.onclick = () => { sync(); F.extra.splice(+b.dataset.rx, 1); drawEx(); }); }; drawEx();
+  $('#ax').onclick = () => { sync(); F.extra.push({ k: '', v: '' }); drawEx(); }; $('#c').onclick = $('#c2').onclick = closeModal;
+  $('#sv').onclick = async () => {
+    sync(); F.code = $('#fc').value.trim(); F.name = $('#fn').value.trim(); F.designation = $('#fd').value.trim(); F.phone = $('#fp').value.trim(); F.email = $('#fe').value.trim(); F.address = $('#fa').value.trim(); F.order = +$('#fo').value || 1; F.extra = F.extra.filter(e => e.k || e.v);
+    if (!F.name) return toast(t('name'), 1); try { await api('staff', { method: 'POST', body: F }); closeModal(); toast(t('saved_ok')); pgStaff(); } catch (e) { toast(e.message, 1); }
+  };
+}
+
+/* ===== OFFICIAL LETTERS AND INVOICE (লেটার ও ইনভয়েস) ===== */
+let LT = null, LETTERS = [], PAD_TPLS = [], LT_FILTER = 'all';
+const DOC_TYPES = [
+  ['letter', 'doc_official_letter', 'OFFICIAL LETTER'],
+  ['invoice', 'doc_customer_invoice', 'CUSTOMER INVOICE / BILL'],
+  ['complaint', 'doc_ovijog', 'COMPLAINT / অভিযোগ পত্র'],
+  ['notice', 'doc_notice', 'NOTICE / নোটিশ']
+];
+const PAY_METHODS = ['Cash', 'TBL', 'EBL', 'City Bank', 'BN QR', 'bKash / Nagad', 'Credit (বাকি)', 'Other'];
+const TAG_TYPES = ['Notice', 'Complain', 'News', 'Custom'];
+
+const newDoc = (docType = 'letter') => ({
+  docType, docNo: '', date: todayStr(),
+  tagType: 'Notice',
+  to: '', post: '', address: '', subject: '', salutation: lang === 'bn' ? 'জনাব,' : 'Dear Sir / Madam,',
+  body: '',
+  senderName: ME ? ME.name : '', senderPost: ME ? (ME.rank || ME.post || '') : '', senderExtra: 'CSD Filling Station, Garrison, Dhaka Cantonment',
+  padMode: 'head', padImage: S.padImage || '', padTop: S.padTopMm || 45,
+  signers: [], extraStamp: '', wordUrl: '',
+  recFrom: '', recAmount: '', recWords: '', recPurpose: '',
+  customerName: '', customerPhone: '', vehicleNo: '', extraInfo: [],
+  items: [{ name: '', category: 'Fuel', qty: 1, unit: 'Ltr', rate: '' }],
+  discount: 0, paid: '', paymentMethod: 'Cash', paymentRef: ''
+});
+const invSubtotal = L => (L.items || []).reduce((a, it) => a + n(it.qty) * n(it.rate), 0);
+const invTotal = L => Math.max(0, invSubtotal(L) - n(L.discount));
+const invDue = L => Math.max(0, invTotal(L) - n(L.paid));
+const abs = u => u && u[0] === '/' ? location.origin + u : u;
+
+const _barCache = {}, _qrCache = {}, _qrPending = {};
+function makeBarcodeUrl(code) {
+  const txt = String(code || 'CSD-FS').trim() || 'CSD-FS';
+  if (_barCache[txt]) return _barCache[txt];
+  if (typeof window.JsBarcode === 'function') {
+    try {
+      const cv = document.createElement('canvas');
+      window.JsBarcode(cv, txt, { format: 'CODE128', width: 1.5, height: 36, displayValue: true, fontSize: 11, margin: 4 });
+      return (_barCache[txt] = cv.toDataURL('image/png'));
+    } catch (e) { }
+  }
+  return '';
+}
+function invQrPayload(L) {
+  return [
+    S.company || 'CSD Filling Station',
+    `INV: ${L.docNo || 'AUTO'}`,
+    `DATE: ${L.date || ''}`,
+    L.customerName ? `CUSTOMER: ${L.customerName}` : '',
+    L.customerPhone ? `PHONE: ${L.customerPhone}` : '',
+    L.vehicleNo ? `VEHICLE: ${L.vehicleNo}` : '',
+    `PAY: ${L.paymentMethod || 'Cash'}`,
+    `TOTAL: BDT ${invTotal(L).toFixed(2)}`,
+    `PAID: BDT ${n(L.paid).toFixed(2)}`,
+    `DUE: BDT ${invDue(L).toFixed(2)}`
+  ].filter(Boolean).join('\n');
+}
+function ensureQrAsync(L) {
+  if (!L || (L.docType || 'letter') !== 'invoice') return Promise.resolve('');
+  const txt = invQrPayload(L);
+  if (_qrCache[txt]) return Promise.resolve(_qrCache[txt]);
+  if (_qrPending[txt]) return _qrPending[txt];
+  _qrPending[txt] = api('qr-data', { method: 'POST', body: { text: txt } })
+    .then(r => { _qrCache[txt] = r.dataUrl || ''; delete _qrPending[txt]; return _qrCache[txt]; })
+    .catch(() => { delete _qrPending[txt]; return ''; });
+  return _qrPending[txt];
+}
+
+function paperInner(L, word) {
+  const A = word ? abs : (u => u), dt = L.docType || 'letter';
+  const head = (L.padMode === 'head' || L.padMode === 'defense' || L.padMode === 'modern') ? `<div class="lh" style="${word ? 'border-bottom:3px double #1e3a8a' : ''}">${S.logo ? `<img src="${esc(A(S.logo))}" width="70" height="70">` : ''}<div><h2 style="margin:0;color:#1e3a8a;font-size:22px">${esc(S.company || 'CSD Filling Station')}</h2><small style="font-size:12px;display:block">${esc(S.address || '')}</small><small style="font-size:12px;display:block">${esc([S.managerPhone || S.phone, S.email].filter(Boolean).join(' | '))}</small></div></div>` : '';
+  const sig = (s) => `<div class="sg"><div class="im">${s.sign ? `<img src="${esc(A(s.sign))}">` : ''}</div>${s.stamp ? `<div class="st"><img src="${esc(A(s.stamp))}"></div>` : ''}<hr><b>${esc(s.name)}</b><br>${esc(s.post)}${s.extra ? `<br><small class="muted">${esc(s.extra)}</small>` : ''}</div>`;
+  const badgeTitle = (DOC_TYPES.find(x => x[0] === dt) || DOC_TYPES[0])[2];
+  let bodyHtml = '';
+
+  if (dt === 'invoice') {
+    const sub = invSubtotal(L), tot = invTotal(L), due = invDue(L);
+    const barCodeTxt = L.docNo || ('CSD-' + String(L.date || todayStr()).replace(/-/g, ''));
+    const barSrc = makeBarcodeUrl(barCodeTxt);
+    const qrSrc = _qrCache[invQrPayload(L)] || '';
+    bodyHtml = `<div style="text-align:center"><div class="doc-badge">${badgeTitle}</div></div>
+    <div class="meta"><div><b>Invoice No:</b> ${esc(L.docNo || 'AUTO')}</div><div><b>${esc(t('date_label'))}:</b> ${esc(L.date)}</div></div>
+    <div class="inv-box"><div class="inv-grid">
+      <div><b>${esc(t('inv_customer'))}:</b> ${esc(L.customerName || '—')}</div>
+      <div><b>${esc(t('inv_phone'))}:</b> ${esc(L.customerPhone || '—')}</div>
+      <div><b>${esc(t('inv_vehicle'))}:</b> ${esc(L.vehicleNo || '—')}</div>
+      <div><b>${esc(t('inv_pay_method'))}:</b> ${esc(L.paymentMethod || 'Cash')}${L.paymentRef ? ` (${esc(L.paymentRef)})` : ''}</div>
+      ${(L.extraInfo || []).filter(x => x.k || x.v).map(x => `<div><b>${esc(x.k)}:</b> ${esc(x.v)}</div>`).join('')}
+    </div></div>
+    <table class="inv-tbl"><thead><tr><th>#</th><th>${esc(t('inv_item_name'))}</th><th>${esc(t('inv_cat'))}</th><th style="text-align:right">${esc(t('inv_qty'))}</th><th style="text-align:right">${esc(t('inv_rate'))}</th><th style="text-align:right">${esc(t('inv_amount'))}</th></tr></thead><tbody>
+    ${(L.items || []).map((it, i) => `<tr><td>${i + 1}</td><td>${esc(it.name)}</td><td>${esc(it.category || '')}</td><td style="text-align:right">${esc(it.qty)} ${esc(it.unit || '')}</td><td style="text-align:right">${fm(n(it.rate))}</td><td style="text-align:right">${fm(n(it.qty) * n(it.rate))}</td></tr>`).join('')}
+    </tbody></table>
+    <table class="inv-sum">
+      <tr><td>${esc(t('inv_subtotal'))}</td><td style="text-align:right">৳ ${fm(sub)}</td></tr>
+      ${n(L.discount) > 0 ? `<tr><td>${esc(t('inv_discount'))}</td><td style="text-align:right">- ৳ ${fm(n(L.discount))}</td></tr>` : ''}
+      <tr class="gt"><td>${esc(t('inv_total'))}</td><td style="text-align:right">৳ ${fm(tot)}</td></tr>
+      <tr><td>${esc(t('inv_paid'))}</td><td style="text-align:right">৳ ${fm(n(L.paid))}</td></tr>
+      <tr><td><b>${esc(t('inv_due'))}</b></td><td style="text-align:right"><b>৳ ${fm(due)}</b></td></tr>
+    </table>
+    <div class="inv-codes">
+      <div class="inv-bar">${barSrc ? `<img src="${barSrc}" alt="Barcode">` : `<small>${esc(barCodeTxt)}</small>`}</div>
+      <div class="inv-qr">${qrSrc ? `<img src="${qrSrc}" alt="QR Code">` : `<small style="font-size:10px;color:#64748b">QR</small>`}<div><small style="font-size:9px;color:#475569">Scan for Invoice Info</small></div></div>
+    </div>
+    ${L.body ? `<div class="body" style="margin-top:16px">${L.body}</div>` : ''}`;
+  } else {
+    const tagBadge = (dt === 'notice' || dt === 'complaint') && L.tagType ? `<div style="text-align:center;margin:8px 0"><span style="display:inline-block;border:2px solid #1e3a8a;color:#1e3a8a;font-weight:800;padding:4px 18px;border-radius:6px;font-size:16px;text-transform:uppercase;letter-spacing:1px">${esc(L.tagType)}</span></div>` : '';
+    bodyHtml = `${tagBadge}
+    <div class="meta" style="margin-top:10px">
+      <div>${L.docNo ? `<b>Ref / Smarak No:</b> ${esc(L.docNo)}` : '<b>Ref:</b> —'}</div>
+      <div><b>${esc(t('date_label'))}:</b> ${esc(L.date)}</div>
+    </div>
+    ${(L.to || L.post || L.address) ? `<div style="margin-bottom:14px;line-height:1.6">
+      <b>To:</b><br>
+      ${L.to ? `<b>${esc(L.to)}</b><br>` : ''}
+      ${L.post ? `<span>${esc(L.post)}</span><br>` : ''}
+      ${L.address ? `<span>${esc(L.address)}</span>` : ''}
+    </div>` : ''}
+    ${L.subject ? `<p style="margin:14px 0 10px;font-size:15px"><b>Subject / বিষয়: ${esc(L.subject)}</b></p>` : ''}
+    ${L.salutation ? `<p style="margin:10px 0">${esc(L.salutation)}</p>` : ''}
+    <div class="body" style="margin:14px 0 24px;line-height:1.7">${L.body || ''}</div>
+    ${(L.senderName || L.senderPost || L.senderExtra) ? `<div style="margin-top:24px;line-height:1.6">
+      <div><b>By,</b></div>
+      ${L.senderName ? `<div style="font-weight:800;font-size:15px">${esc(L.senderName)}</div>` : ''}
+      ${L.senderPost ? `<div>${esc(L.senderPost)}</div>` : ''}
+      ${L.senderExtra ? `<div style="color:#555;font-size:12px">${esc(L.senderExtra)}</div>` : ''}
+    </div>` : ''}`;
+  }
+
+  return `${head}${bodyHtml}<div class="sigs">${(L.signers || []).map(sig).join('')}${L.extraStamp ? `<div class="sg"><div class="im"><img src="${esc(A(L.extraStamp))}" style="max-height:80px"></div></div>` : ''}</div>`;
+}
+
+const paperStyle = L => `${L.padMode === 'img' && L.padImage ? `background-image:url('${L.padImage}');` : ''}${L.padMode !== 'head' ? `padding-top:${n(L.padTop)}mm;` : ''}`;
+function drawPaper() {
+  const p = $('#paper');
+  if (!p) return;
+  p.setAttribute('style', paperStyle(LT));
+  p.innerHTML = paperInner(LT);
+  if ((LT.docType || 'letter') === 'invoice') {
+    const txt = invQrPayload(LT);
+    if (!_qrCache[txt]) {
+      clearTimeout(drawPaper._qt);
+      drawPaper._qt = setTimeout(() => {
+        ensureQrAsync(LT).then(url => {
+          if (url && $('#paper')) {
+            const pNow = $('#paper');
+            pNow.innerHTML = paperInner(LT);
+          }
+        });
+      }, 180);
+    }
+  }
+}
+
+async function pgLetter() {
+  if (!LT) LT = newDoc('letter');
+  const [staff, letters, tpls] = await Promise.all([api('staff').catch(() => []), api('letters').catch(() => []), api('pad-templates').catch(() => [])]);
+  LETTERS = letters; PAD_TPLS = tpls;
+  const v = $('#viewIn') || $('#view'), ed = canEdit(), dt = LT.docType || 'letter';
+  const catalog = (S.padProducts || []).map(p => {
+    const r = p.name.toLowerCase() === 'octane' ? n(S.rates?.octSell || p.rate) : p.name.toLowerCase() === 'diesel' ? n(S.rates?.dslSell || p.rate) : p.rate;
+    return { ...p, rate: r };
+  });
+
+  v.innerHTML = `<div class="tabs">${DOC_TYPES.map(([k, lb]) => `<button data-dt="${k}" class="${dt === k ? 'on' : ''}">${t(lb)}</button>`).join('')}</div>
+  <div class="lt"><div class="card">
+    <div class="row">
+      <div><label>${t('date_label')}</label><input data-l="date" type="date" value="${esc(LT.date)}"></div>
+      <div><label>${t('doc_no')}</label><input data-l="docNo" placeholder="Auto" value="${esc(LT.docNo || '')}"></div>
+      <div class="fit"><button class="btn" id="nl" style="margin-top:20px">${t('letter_new')}</button></div>
+    </div>
+
+    ${dt === 'invoice' ? `
+      <div class="grid g2 mt">
+        <div><label>${t('inv_customer')}</label><input data-l="customerName" value="${esc(LT.customerName || '')}"></div>
+        <div><label>${t('inv_phone')}</label><input data-l="customerPhone" value="${esc(LT.customerPhone || '')}"></div>
+        <div><label>${t('inv_vehicle')}</label><input data-l="vehicleNo" value="${esc(LT.vehicleNo || '')}"></div>
+        <div><label>${t('inv_pay_method')}</label><select data-l="paymentMethod">${PAY_METHODS.map(m => `<option ${m === LT.paymentMethod ? 'selected' : ''}>${esc(m)}</option>`).join('')}</select></div>
+        <div><label>${t('inv_pay_ref')}</label><input data-l="paymentRef" value="${esc(LT.paymentRef || '')}"></div>
+      </div>
+      <div class="mt"><label>${t('inv_extra_info')}</label><div id="exInfo"></div><button class="btn sm" id="addEx">＋ ${t('add_info')}</button></div>
+      <h4 style="margin:14px 0 6px">${t('inv_items')}</h4>
+      <datalist id="catList">${catalog.map(p => `<option value="${esc(p.name)}">`).join('')}</datalist>
+      <div id="invItems"></div>
+      <button class="btn sm mt" id="addIt">＋ ${t('inv_add_item')}</button>
+      <div class="row mt">
+        <div><label>${t('inv_discount')}</label><input data-l="discount" type="text" inputmode="decimal" data-tk="1" value="${esc(tkVal(LT.discount ?? 0))}"></div>
+        <div><label>${t('inv_paid')}</label><input data-l="paid" type="text" inputmode="decimal" data-tk="1" value="${esc(tkVal(LT.paid ?? ''))}"></div>
+      </div>
+      <div id="invLiveSum" class="card mt" style="padding:10px 12px;background:var(--hov);font-size:12.5px"></div>
+      <div class="mt"><label>${t('remarks')}</label><textarea data-l="body" style="min-height:60px">${esc(LT.body || '')}</textarea></div>
+    ` : `
+      <div class="row mt">
+        <div><label>${t('doc_tag_type')}</label><select data-l="tagType">${TAG_TYPES.map(tg => `<option ${tg === LT.tagType ? 'selected' : ''}>${tg}</option>`).join('')}</select></div>
+        <div><label>${t('salutation')}</label><input data-l="salutation" value="${esc(LT.salutation || '')}"></div>
+      </div>
+      <div class="mt"><label>${t('l_to')}</label><input data-l="to" placeholder="Recipient Name" value="${esc(LT.to || '')}"></div>
+      <div class="grid g2 mt">
+        <div><label>${t('l_post')}</label><input data-l="post" placeholder="Designation" value="${esc(LT.post || '')}"></div>
+        <div><label>${t('address')}</label><input data-l="address" placeholder="Address" value="${esc(LT.address || '')}"></div>
+      </div>
+      <div class="mt"><label>${t('l_subject')}</label><input data-l="subject" value="${esc(LT.subject || '')}"></div>
+      <div class="mt"><label>${t('l_body')}</label>
+        <div class="rt-toolbar" id="rtBar" style="display:flex;flex-wrap:wrap;gap:4px;margin-bottom:6px;padding:6px 8px;background:var(--hov);border-radius:8px;border:1px solid var(--bd)">
+          <button type="button" class="btn sm" data-cmd="bold" title="Bold"><b>B</b></button>
+          <button type="button" class="btn sm" data-cmd="italic" title="Italic"><i>I</i></button>
+          <button type="button" class="btn sm" data-cmd="underline" title="Underline"><u>U</u></button>
+          <button type="button" class="btn sm" data-cmd="insertUnorderedList" title="Bullet list">• List</button>
+          <button type="button" class="btn sm" data-cmd="insertOrderedList" title="Numbered list">1. List</button>
+          <button type="button" class="btn sm" data-cmd="justifyLeft" title="Align left">⬅</button>
+          <button type="button" class="btn sm" data-cmd="justifyCenter" title="Center">↔</button>
+          <button type="button" class="btn sm" data-cmd="justifyRight" title="Align right">➡</button>
+          <button type="button" class="btn sm" data-cmd="removeFormat" title="Clear format">✕</button>
+        </div>
+        <div id="rtBody" contenteditable="${ed ? 'true' : 'false'}" class="rt-body" style="min-height:180px;padding:12px 14px;border:1px solid var(--bd);border-radius:10px;background:var(--card);line-height:1.65;outline:none" data-l="body">${LT.body || ''}</div>
+      </div>
+      <h4 style="margin:16px 0 6px">Sender Info (প্রেরকের তথ্য)</h4>
+      <div class="grid g2">
+        <div><label>Sender Name</label><input data-l="senderName" value="${esc(LT.senderName || '')}"></div>
+        <div><label>Sender Designation/Post</label><input data-l="senderPost" value="${esc(LT.senderPost || '')}"></div>
+      </div>
+      <div class="mt"><label>${t('sender_extra')}</label><input data-l="senderExtra" value="${esc(LT.senderExtra || '')}"></div>
+    `}
+
+    <h4 style="margin:16px 0 6px">${t('l_signers')}</h4><div id="sgs"></div><button class="btn sm mt" id="as">＋ ${t('add_signer')}</button>
+    <div class="mt"><label>${t('extra_stamp')}</label><input type="file" id="xs" accept="image/*"></div>
+    <h4 style="margin:16px 0 6px">${t('pad_mode')}</h4>${[['head', 'pad_head'], ['img', 'pad_img'], ['blank', 'pad_blank']].map(([k, l]) => `<label class="chk" style="margin-bottom:5px"><input type="radio" name="pm" value="${k}" ${LT.padMode === k ? 'checked' : ''}><span>${t(l)}</span></label>`).join('')}
+    <div id="pmx" class="mt"></div>
+    <div class="mt"><label>${t('word_file')}</label><input type="file" id="wf" accept=".doc,.docx,.pdf">${LT.wordUrl ? `<a target="_blank" rel="noopener" href="${esc(LT.wordUrl)}">${t('open_word')}</a>` : ''}</div>
+
+    <div class="card mt" style="padding:12px;background:var(--hov)">
+      <b style="font-size:12px">${t('saved_formats')}</b>
+      <div class="row mt" style="gap:6px">
+        <div><select id="tplSel"><option value="">— ${t('saved_formats')} —</option>${PAD_TPLS.map(p => `<option value="${p.id}">${esc(p.name)} (${esc(p.docType || 'letter')})</option>`).join('')}</select></div>
+        <div class="fit"><button class="btn sm" id="loadTpl">${t('load')}</button></div>
+        <div class="fit"><button class="btn sm pri" id="saveTpl">${t('save_format')}</button></div>
+      </div>
+    </div>
+
+    <div class="row mt" style="gap:8px;flex-wrap:wrap">
+      <div class="fit"><button class="btn" id="vw">${em('👁 ')}${lang === 'bn' ? 'ভিউ' : 'View'}</button></div>
+      <div class="fit"><button class="btn pri" id="pl">${em('🖨 ')}${t('print')}</button></div>
+      <div class="fit"><button class="btn" id="pd">${em('📄 ')}${t('pdf')}</button></div>
+      <div class="fit"><button class="btn" id="wd">${em('⬇ ')}${t('word')}</button></div>
+      ${ed ? `<div class="fit"><button class="btn pri" id="sl">${t('save_letter')}</button></div>` : ''}
+    </div>
+  </div>
+  <div><div class="paper" id="paper"></div></div></div>
+
+  <div class="card mt">
+    <div class="row" style="margin-bottom:10px">
+      <h3 style="margin:0">${t('saved_letters')}</h3>
+      <div class="fit"><select id="ltFlt"><option value="all">${t('all')}</option>${DOC_TYPES.map(([k, lb]) => `<option value="${k}" ${LT_FILTER === k ? 'selected' : ''}>${t(lb)}</option>`).join('')}</select></div>
+    </div>
+    ${LETTERS.filter(l => LT_FILTER === 'all' || (l.docType || 'letter') === LT_FILTER).length ? `<div class="tw"><table><thead><tr><th>${t('doc_no')}</th><th>Type</th><th>${t('date_label')}</th><th>Name / To</th><th>Subject / Total</th><th></th></tr></thead><tbody>${LETTERS.filter(l => LT_FILTER === 'all' || (l.docType || 'letter') === LT_FILTER).map(l => `<tr><td><b>${esc(l.docNo || '')}</b></td><td><span class="pill">${esc(l.docType || 'letter')}</span></td><td>${esc(l.date)}</td><td>${esc(l.customerName || l.to || '')}</td><td>${l.docType === 'invoice' ? `৳ ${fm(invTotal(l))} (${esc(l.paymentMethod || 'Cash')})` : esc(l.subject || '')}</td><td><button class="btn sm" data-o="${l.id}">${t('open')}</button> ${ed ? `<button class="btn sm danger" data-x="${l.id}">${t('del')}</button>` : ''}</td></tr>`).join('')}</tbody></table></div>` : `<span class="muted">${t('no_letters')}</span>`}
+  </div>`;
+
+  const drawSg = () => {
+    $('#sgs').innerHTML = (LT.signers || []).map((s, i) => `<div class="card" style="padding:10px;margin-bottom:8px"><div class="row"><div><select data-sg="${i}"><option value="">${t('pick_staff')}</option>${staff.map(x => `<option value="${x.id}" ${x.id === s.staffId ? 'selected' : ''}>${esc(x.name)} — ${esc(x.designation)}</option>`).join('')}</select></div><div class="fit"><button class="btn sm danger" data-rs="${i}">✕</button></div></div>
+    <div class="row mt"><div><label>${t('name')}</label><input data-sf="${i}:name" value="${esc(s.name)}"></div><div><label>${t('post')}</label><input data-sf="${i}:post" value="${esc(s.post)}"></div></div>
+    <div class="mt"><label>Custom Extra Line / Note</label><input data-sf="${i}:extra" value="${esc(s.extra || '')}"></div>
+    <div class="row mt"><div><label>${t('upload_sign')} ${s.sign ? '✓' : ''}</label><input type="file" accept="image/*" data-su="${i}:sign"></div><div><label>${t('upload_stamp')} ${s.stamp ? '✓' : ''}</label><input type="file" accept="image/*" data-su="${i}:stamp"></div></div></div>`).join('');
+    $$('[data-sg]').forEach(sel => sel.onchange = () => { const x = staff.find(z => z.id === sel.value) || {}, s = LT.signers[+sel.dataset.sg]; Object.assign(s, { staffId: x.id || '', name: x.name || '', post: x.designation || '', sign: x.signature || '', stamp: x.stamp || '' }); drawSg(); drawPaper(); });
+    $$('[data-rs]').forEach(b => b.onclick = () => { LT.signers.splice(+b.dataset.rs, 1); drawSg(); drawPaper(); });
+    $$('[data-sf]').forEach(i => i.oninput = () => { const [k, f] = i.dataset.sf.split(':'); LT.signers[+k][f] = i.value; drawPaper(); });
+    $$('[data-su]').forEach(i => i.onchange = async () => { const [k, f] = i.dataset.su.split(':'); if (!i.files[0]) return; try { LT.signers[+k][f] = await uploadFile(i.files[0], 600); drawSg(); drawPaper(); } catch (e) { toast(e.message, 1); } });
+  };
+  const drawPm = () => { const b = $('#pmx'); b.innerHTML = LT.padMode === 'head' ? '' : `<div class="row"><div><label>${t('pad_top')}</label><input type="number" id="pt" value="${esc(LT.padTop)}"></div></div>${LT.padMode === 'img' ? '<div id="pi" class="mt"></div>' : ''}`; if (b.innerHTML && $('#pt')) $('#pt').oninput = e => { LT.padTop = +e.target.value; drawPaper(); }; if ($('#pi')) $('#pi').innerHTML = imgField(t('pad_upload'), LT, 'padImage', { max: 2000, onchange: drawPaper }); };
+  const updateLiveSum = () => {
+    const ls = $('#invLiveSum');
+    if (!ls) return;
+    ls.innerHTML = `<div class="row" style="justify-content:space-between;gap:10px"><span><b>${t('inv_subtotal')}:</b> ৳ ${fm(invSubtotal(LT))}</span><span><b>${t('inv_total')}:</b> ৳ ${fm(invTotal(LT))}</span><span><b>${t('inv_due')}:</b> ৳ ${fm(invDue(LT))}</span></div>`;
+  };
+  const drawEx = () => {
+    const bx = $('#exInfo'); if (!bx) return;
+    LT.extraInfo = LT.extraInfo || [];
+    bx.innerHTML = LT.extraInfo.map((x, i) => `<div class="row" style="margin-bottom:6px;gap:6px">
+      <div><input data-ex="${i}:k" placeholder="${t('info_label')}" value="${esc(x.k || '')}"></div>
+      <div><input data-ex="${i}:v" placeholder="${t('info_value')}" value="${esc(x.v || '')}"></div>
+      <div class="fit"><button type="button" class="btn sm danger" data-rex="${i}">✕</button></div>
+    </div>`).join('');
+    $$('[data-ex]', bx).forEach(inp => inp.oninput = () => {
+      const [i, k] = inp.dataset.ex.split(':');
+      LT.extraInfo[+i][k] = inp.value;
+      drawPaper();
+    });
+    $$('[data-rex]', bx).forEach(b => b.onclick = () => {
+      LT.extraInfo.splice(+b.dataset.rex, 1);
+      drawEx(); drawPaper();
+    });
+  };
+  const drawInv = () => {
+    const bx = $('#invItems'); if (!bx) return;
+    LT.items = LT.items || [];
+    const cats = ['Fuel', 'Mobil', 'Motor Parts', 'Car Wash', 'Other'];
+    bx.innerHTML = LT.items.map((it, i) => `<div class="card" style="padding:8px;margin-bottom:8px;background:var(--hov)">
+      <div class="row" style="gap:6px;align-items:flex-end">
+        <div style="flex:2 1 150px"><label style="margin:0 0 2px">${t('inv_item_name')}</label><input list="catList" data-it="${i}:name" value="${esc(it.name || '')}" placeholder="Octane / Mobil / Service"></div>
+        <div style="flex:1 1 100px"><label style="margin:0 0 2px">${t('inv_cat')}</label><select data-it="${i}:category">${cats.map(c => `<option ${c === it.category ? 'selected' : ''}>${c}</option>`).join('')}</select></div>
+        <div class="fit"><button type="button" class="btn sm danger" data-rit="${i}" style="margin-bottom:2px">✕</button></div>
+      </div>
+      <div class="row mt" style="gap:6px;margin-top:6px">
+        <div><label style="margin:0 0 2px">${t('inv_qty')}</label><input type="number" step="any" data-it="${i}:qty" value="${esc(it.qty ?? '')}"></div>
+        <div><label style="margin:0 0 2px">${t('inv_unit')}</label><input data-it="${i}:unit" value="${esc(it.unit || 'Ltr')}"></div>
+        <div><label style="margin:0 0 2px">${t('inv_rate')}</label><input type="number" step="any" data-it="${i}:rate" value="${esc(it.rate ?? '')}"></div>
+        <div class="fit" style="min-width:95px;text-align:right;padding-bottom:6px"><small class="muted" style="display:block">${t('inv_amount')}</small><b data-itamt="${i}">৳ ${fm(n(it.qty) * n(it.rate))}</b></div>
+      </div>
+    </div>`).join('');
+    updateLiveSum();
+    $$('[data-it]', bx).forEach(inp => inp.oninput = () => {
+      const [idxStr, k] = inp.dataset.it.split(':'), idx = +idxStr;
+      LT.items[idx][k] = inp.type === 'number' ? (inp.value === '' ? '' : +inp.value) : inp.value;
+      if (k === 'name') {
+        const match = catalog.find(p => p.name.toLowerCase() === inp.value.trim().toLowerCase());
+        if (match) {
+          LT.items[idx].category = match.category || LT.items[idx].category;
+          LT.items[idx].unit = match.unit || LT.items[idx].unit;
+          LT.items[idx].rate = match.rate;
+          const catEl = $(`[data-it="${idx}:category"]`, bx), unitEl = $(`[data-it="${idx}:unit"]`, bx), rateEl = $(`[data-it="${idx}:rate"]`, bx);
+          if (catEl) catEl.value = LT.items[idx].category;
+          if (unitEl) unitEl.value = LT.items[idx].unit;
+          if (rateEl) rateEl.value = LT.items[idx].rate;
+        }
+      }
+      const amtEl = $(`[data-itamt="${idx}"]`, bx);
+      if (amtEl) amtEl.textContent = '৳ ' + fm(n(LT.items[idx].qty) * n(LT.items[idx].rate));
+      updateLiveSum();
+      drawPaper();
+    });
+    $$('[data-rit]', bx).forEach(b => b.onclick = () => {
+      LT.items.splice(+b.dataset.rit, 1);
+      drawInv(); drawPaper();
+    });
+  };
+  const addExBtn = $('#addEx');
+  if (addExBtn) addExBtn.onclick = () => { (LT.extraInfo = LT.extraInfo || []).push({ k: '', v: '' }); drawEx(); };
+  const addItBtn = $('#addIt');
+  if (addItBtn) addItBtn.onclick = () => { (LT.items = LT.items || []).push({ name: '', category: 'Fuel', qty: 1, unit: 'Ltr', rate: '' }); drawInv(); drawPaper(); };
+
+  drawEx(); drawInv(); drawSg(); drawPm(); drawPaper();
+
+  $$('[data-dt]').forEach(b => b.onclick = () => { LT.docType = b.dataset.dt; pgLetter(); });
+  $$('[data-l]').forEach(i => {
+    if (i.id === 'rtBody') {
+      i.oninput = () => { LT.body = i.innerHTML; drawPaper(); };
+      return;
+    }
+    i.oninput = () => { LT[i.dataset.l] = i.dataset.tk ? parseTk(i.value) : i.type === 'number' ? (i.value === '' ? '' : +i.value) : i.value; updateLiveSum(); drawPaper(); };
+  });
+
+  const rtBar = $('#rtBar');
+  if (rtBar) {
+    $$('[data-cmd]', rtBar).forEach(b => b.onclick = e => {
+      e.preventDefault();
+      document.execCommand(b.dataset.cmd, false, null);
+      const rb = $('#rtBody'); if (rb) { LT.body = rb.innerHTML; drawPaper(); rb.focus(); }
+    });
+  }
+  $$('[name=pm]').forEach(r => r.onchange = () => { LT.padMode = r.value; drawPm(); drawPaper(); });
+  $('#as').onclick = () => { (LT.signers = LT.signers || []).push({ staffId: '', name: '', post: '', extra: '', sign: '', stamp: '' }); drawSg(); };
+  $('#xs').onchange = async e => { if (e.target.files[0]) { try { LT.extraStamp = await uploadFile(e.target.files[0], 600); drawPaper(); toast(t('saved_ok')); } catch (er) { toast(er.message, 1); } } };
+  $('#wf').onchange = async e => { if (e.target.files[0]) { try { LT.wordUrl = await uploadFile(e.target.files[0]); toast(t('saved_ok')); pgLetter(); } catch (er) { toast(er.message, 1); } } };
+  $('#nl').onclick = () => { LT = newDoc(LT.docType || 'letter'); pgLetter(); };
+  $('#pl').onclick = async () => { await ensureQrAsync(LT); printLetter(); };
+  const vw = $('#vw'); if (vw) vw.onclick = async () => {
+    await ensureQrAsync(LT);
+    const html = `<div class="paper" style="${paperStyle(LT)}">${paperInner(LT)}</div>`;
+    modal(`<div class="mh"><h3>${lang === 'bn' ? 'ডকুমেন্ট ভিউ' : 'Document View'}</h3><button class="btn sm" id="vc">✕</button></div><div style="max-height:70vh;overflow:auto;padding:8px;background:#f8fafc;border-radius:8px">${html}</div>`, true);
+    $('#vc').onclick = closeModal;
+  };
+  const pd = $('#pd'); if (pd) pd.onclick = async () => { await ensureQrAsync(LT); letterPdf(); };
+  $('#wd').onclick = async () => {
+    await ensureQrAsync(LT);
+    const h = `<html><head><meta charset="utf-8"><title>${esc(LT.docType || 'Document')}</title></head><body style="font-family:'Times New Roman',serif;font-size:14pt;line-height:1.5">${paperInner(LT, true).replace(/class="body"/, 'style="white-space:pre-wrap"')}</body></html>`;
+    triggerBlobDownload(new Blob(['\ufeff', h], { type: 'application/msword' }), `${LT.docNo || LT.docType || 'Document'}.doc`);
+  };
+  $('#saveTpl').onclick = () => {
+    const m = modal(`<div class="mh"><h3>${t('save_format')}</h3><button class="btn sm" id="tc">✕</button></div><label>${t('format_name')}</label><input id="tn" placeholder="e.g. Standard Notice Pad"><div class="row mt" style="justify-content:flex-end"><button class="btn pri fit" id="ts">${t('save')}</button></div>`);
+    $('#tc').onclick = closeModal;
+    $('#ts').onclick = async () => {
+      const name = $('#tn').value.trim(); if (!name) return toast(t('format_name'), 1);
+      await api('pad-templates', { method: 'POST', body: { name, docType: LT.docType, tagType: LT.tagType, padMode: LT.padMode, padImage: LT.padImage, padTop: LT.padTop, subject: LT.subject, salutation: LT.salutation, body: LT.body, senderName: LT.senderName, senderPost: LT.senderPost, senderExtra: LT.senderExtra, signers: LT.signers, extraStamp: LT.extraStamp } });
+      closeModal(); toast(t('saved_ok')); pgLetter();
+    };
+  };
+  $('#loadTpl').onclick = () => {
+    const tp = PAD_TPLS.find(x => x.id === $('#tplSel').value); if (!tp) return;
+    Object.assign(LT, { docType: tp.docType || LT.docType, tagType: tp.tagType || LT.tagType, padMode: tp.padMode || 'head', padImage: tp.padImage || '', padTop: tp.padTop ?? 45, subject: tp.subject || LT.subject, salutation: tp.salutation || LT.salutation, body: tp.body || LT.body, senderName: tp.senderName || LT.senderName, senderPost: tp.senderPost || LT.senderPost, senderExtra: tp.senderExtra || LT.senderExtra, signers: JSON.parse(JSON.stringify(tp.signers || [])), extraStamp: tp.extraStamp || '' });
+    pgLetter(); toast(t('saved_ok'));
+  };
+  const sl = $('#sl'); if (sl) sl.onclick = async () => { try { const r = await api('letters', { method: 'POST', body: LT }); LT.id = r.id; LT.docNo = r.docNo; toast(t('saved_ok')); pgLetter(); } catch (e) { toast(e.message, 1); } };
+  $('#ltFlt').onchange = e => { LT_FILTER = e.target.value; pgLetter(); };
+  $$('[data-o]').forEach(b => b.onclick = () => { LT = { ...newDoc(), ...JSON.parse(JSON.stringify(LETTERS.find(l => l.id === b.dataset.o))) }; pgLetter(); window.scrollTo(0, 0); });
+  $$('[data-x]').forEach(b => b.onclick = async () => { if (await uiConfirm(t('confirm_del'))) { await api('letters/' + b.dataset.x, { method: 'DELETE' }); if (LT.id === b.dataset.x) LT = newDoc(); pgLetter(); } });
+}
+
+/* ===== SETTINGS & MASTER SETTINGS ===== */
+let MAIL_FOLDER = 'inbox', MAIL_SEL = null, MAIL_Q = '', MAIL_TAB = 'box';
+let SETTAB = 'general';
+async function saveSettings(part) { try { S = { ...S, ...(await api('settings', { method: 'PUT', body: part })) }; applyTheme(); toast(t('saved_ok')); } catch (e) { toast(e.message, 1); } }
+async function pgSettings() {
+  const v = $('#viewIn') || $('#view');
+  if (!isAdmin()) { v.innerHTML = `<div class="card bad">${t('admin_only')}</div>`; return; }
+  const tabs = ['general', 'home', 'brand', 'theme', 'master'];
+  const tt = { general: 'set_general', home: 'set_home', brand: 'set_brand', theme: 'set_theme', export: 'set_export', master: 'set_master' };
+  v.innerHTML = `<div class="set-top">
+    <div class="tabs" style="margin:0">${tabs.map(k => `<button data-st="${k}" class="${SETTAB === k ? 'on' : ''}">${t(tt[k])}</button>`).join('')}</div>
+    <div class="set-backup">
+      <button type="button" class="btn sm pri" id="dlZip">⬇ Full Site ZIP</button>
+      <button type="button" class="btn sm" id="dlDb">⬇ Database (JSON)</button>
+      <input type="date" id="dayPick" value="${todayStr()}" style="width:auto">
+      <button type="button" class="btn sm" id="dlDay">⬇ Daily data</button>
+    </div>
+  </div><div class="card" id="sb"></div>`;
+  $('#dlZip').onclick = async () => {
+    try { await downloadFile('/api/download-zip', 'csd-fs-full-site.zip'); } catch (e) { toast(e.message, 1); }
+  };
+  $('#dlDb').onclick = async () => { try { await downloadFile('/api/download-db', 'csd-fs-database.json'); } catch (e) { toast(e.message, 1); } };
+  $('#dlDay').onclick = async () => { const d = $('#dayPick').value; if (!d) return toast(lang === 'bn' ? 'তারিখ বাছাই করুন' : 'Pick a date', 1); try { await downloadFile('/api/day-export?date=' + encodeURIComponent(d), `csd-fs-daily-${d}.json`); } catch (e) { toast(e.message, 1); } };
+  $$('[data-st]').forEach(b => b.onclick = () => { SETTAB = b.dataset.st; pgSettings(); });
+  const sb = $('#sb'), inp = (lab, id, val, type = 'text') => `<div><label>${t(lab)}</label><input id="${id}" type="${type}" value="${esc(val ?? '')}"></div>`, saveBtn = `<div class="mt"><button class="btn pri" id="ss">${t('save')}</button></div>`;
+
+  if (SETTAB === 'general') {
+    const R = S.rates || {};
+    sb.innerHTML = `<div class="grid g2">
+      ${inp('company', 'g_company', S.company)}${inp('title', 'g_title', S.title)}
+      ${inp('parent_org', 'g_porg', S.parentOrg)}${inp('parent_sub', 'g_psub', S.parentSub)}
+      ${inp('address', 'g_address', S.address)}${inp('manager_mobile', 'g_mph', S.managerPhone)}
+      ${inp('phone2', 'g_phone', S.phone)}${inp('email', 'g_email', S.email)}
+      ${inp('head_office_addr', 'g_hoaddr', S.headOfficeAddress)}${inp('head_office_phone', 'g_hoph', S.headOfficePhone)}
+      ${inp('head_office_email', 'g_hoem', S.headOfficeEmail)}${inp('map_url', 'g_map', S.mapUrl)}
+      ${inp('open_hours', 'g_hrs', S.openHours)}${inp('domain', 'g_domain', S.domain)}
+      ${inp('developer', 'g_dev', S.developer)}
+    </div>
+    <div class="grid g3 mt">
+      <div><label>Facebook URL</label><input id="g_fb" value="${esc(S.facebookUrl || '')}"></div>
+      <div><label>Instagram URL</label><input id="g_ig" value="${esc(S.instagramUrl || '')}"></div>
+      <div><label>LinkedIn URL</label><input id="g_li" value="${esc(S.linkedinUrl || '')}"></div>
+    </div>
+    <h4 style="margin:18px 0 8px">${t('def_rates')}</h4><div class="grid g3">${inp('oct_sell', 'r1', R.octSell, 'number')}${inp('dsl_sell', 'r2', R.dslSell, 'number')}${inp('oct_buy', 'r3', R.octBuy, 'number')}${inp('dsl_buy', 'r4', R.dslBuy, 'number')}</div>${saveBtn}`;
+    $('#ss').onclick = () => saveSettings({
+      company: $('#g_company').value, title: $('#g_title').value, parentOrg: $('#g_porg').value, parentSub: $('#g_psub').value,
+      address: $('#g_address').value, managerPhone: $('#g_mph').value, phone: $('#g_phone').value, email: $('#g_email').value,
+      headOfficeAddress: $('#g_hoaddr').value, headOfficePhone: $('#g_hoph').value, headOfficeEmail: $('#g_hoem').value, mapUrl: $('#g_map').value,
+      openHours: $('#g_hrs').value, domain: $('#g_domain').value, developer: $('#g_dev').value,
+      facebookUrl: $('#g_fb').value, instagramUrl: $('#g_ig').value, linkedinUrl: $('#g_li').value,
+      rates: { octSell: +$('#r1').value, dslSell: +$('#r2').value, octBuy: +$('#r3').value, dslBuy: +$('#r4').value }
+    }).then(render);
+  } else if (SETTAB === 'home') {
+    const svcs = JSON.parse(JSON.stringify(S.homeServices || []));
+    const prods = JSON.parse(JSON.stringify(S.padProducts || []));
+    sb.innerHTML = `<div class="grid g2">
+      <div><label>Hero Title (EN)</label><input id="h_te" value="${esc(S.heroTitle || '')}"></div>
+      <div><label>Hero Title (বাংলা)</label><input id="h_tb" value="${esc(S.heroTitleBn || '')}"></div>
+      <div><label>Hero Subtitle (EN)</label><input id="h_se" value="${esc(S.heroSubtitle || '')}"></div>
+      <div><label>Hero Subtitle (বাংলা)</label><input id="h_sb" value="${esc(S.heroSubtitleBn || '')}"></div>
+      <div><label>About Text (EN)</label><textarea id="h_ae" style="min-height:70px">${esc(S.aboutText || '')}</textarea></div>
+      <div><label>About Text (বাংলা)</label><textarea id="h_ab" style="min-height:70px">${esc(S.aboutTextBn || '')}</textarea></div>
+    </div>
+    <label class="chk mt"><input type="checkbox" id="h_rt" ${S.showRatesOnHome !== false ? 'checked' : ''}><span>${t('show_rates_home')}</span></label>
+    <h4 style="margin:18px 0 8px">${t('our_services')}</h4>
+    <div id="svList"></div><button class="btn sm" id="addSv">＋ ${t('add_service')}</button>
+    <h4 style="margin:20px 0 8px">${t('inv_items')} (Quick Catalog)</h4>
+    <div id="prList"></div><button class="btn sm" id="addPr">＋ ${t('inv_add_item')}</button>
+    ${saveBtn}`;
+    const drawSv = () => {
+      $('#svList').innerHTML = svcs.map((x, i) => `<div class="card" style="padding:12px;margin-bottom:10px">
+        <div class="row">
+          <div><label>${t('svc_title_en')}</label><input data-sv="${i}:title" value="${esc(x.title)}"></div>
+          <div><label>${t('svc_title_bn')}</label><input data-sv="${i}:titleBn" value="${esc(x.titleBn || '')}"></div>
+          <div style="max-width:90px"><label>${t('svc_icon')}</label><input data-sv="${i}:icon" value="${esc(x.icon || '⛽')}"></div>
+          <label class="chk fit"><input type="checkbox" data-sv="${i}:active" ${x.active !== false ? 'checked' : ''}><span>${t('svc_active')}</span></label>
+          <div class="fit"><button class="btn sm danger" data-dsv="${i}">✕</button></div>
+        </div>
+        <div class="row mt">
+          <div><label>${t('svc_desc_en')}</label><input data-sv="${i}:desc" value="${esc(x.desc || '')}"></div>
+          <div><label>${t('svc_desc_bn')}</label><input data-sv="${i}:descBn" value="${esc(x.descBn || '')}"></div>
+        </div>
+        <div class="mt" style="max-width:340px">${imgField('Service Image', x, 'image', { max: 900 })}</div>
+      </div>`).join('');
+      $$('[data-sv]').forEach(inp => inp.oninput = () => { const [i, k] = inp.dataset.sv.split(':'); svcs[+i][k] = inp.type === 'checkbox' ? inp.checked : inp.value; });
+      $$('[data-dsv]').forEach(b => b.onclick = () => { svcs.splice(+b.dataset.dsv, 1); drawSv(); });
+    };
+    const drawPr = () => {
+      $('#prList').innerHTML = prods.map((p, i) => `<div class="row" style="margin-bottom:6px">
+        <div><input data-pr="${i}:name" placeholder="${t('inv_item_name')}" value="${esc(p.name)}"></div>
+        <div><select data-pr="${i}:category">${['Fuel', 'Mobil', 'Motor Parts', 'Car Wash', 'Other'].map(c => `<option ${c === p.category ? 'selected' : ''}>${c}</option>`).join('')}</select></div>
+        <div><input data-pr="${i}:unit" placeholder="${t('inv_unit')}" value="${esc(p.unit || 'Pcs')}"></div>
+        <div><input type="number" step="any" data-pr="${i}:rate" placeholder="${t('inv_rate')}" value="${esc(p.rate)}"></div>
+        <div class="fit"><button class="btn sm danger" data-dpr="${i}">✕</button></div>
+      </div>`).join('');
+      $$('[data-pr]').forEach(inp => inp.oninput = () => { const [i, k] = inp.dataset.pr.split(':'); prods[+i][k] = inp.type === 'number' ? +inp.value : inp.value; });
+      $$('[data-dpr]').forEach(b => b.onclick = () => { prods.splice(+b.dataset.dpr, 1); drawPr(); });
+    };
+    drawSv(); drawPr();
+    $('#addSv').onclick = () => { svcs.push({ id: 'svc' + Date.now(), title: 'New Service', titleBn: '', desc: '', descBn: '', image: '', icon: '⛽', active: true }); drawSv(); };
+    $('#addPr').onclick = () => { prods.push({ id: 'pp' + Date.now(), name: '', category: 'Motor Parts', unit: 'Pcs', rate: 0 }); drawPr(); };
+    $('#ss').onclick = () => saveSettings({
+      heroTitle: $('#h_te').value, heroTitleBn: $('#h_tb').value, heroSubtitle: $('#h_se').value, heroSubtitleBn: $('#h_sb').value,
+      aboutText: $('#h_ae').value, aboutTextBn: $('#h_ab').value, showRatesOnHome: $('#h_rt').checked,
+      homeServices: svcs, padProducts: prods.filter(p => p.name.trim())
+    });
+  } else if (SETTAB === 'brand') {
+    const B = { logo: S.logo, parentLogo: S.parentLogo, favicon: S.favicon, heroBg: S.heroBg, loginBg: S.loginBg, padImage: S.padImage };
+    sb.innerHTML = `<div class="grid g3">
+      ${imgField(t('logo'), B, 'logo', { max: 600 })}
+      ${imgField(t('parent_logo'), B, 'parentLogo', { max: 600 })}
+      ${imgField(t('favicon'), B, 'favicon', { max: 256 })}
+      ${imgField(t('hero_bg'), B, 'heroBg', { max: 2200 })}
+      ${imgField(t('login_bg'), B, 'loginBg', { max: 2200 })}
+      ${imgField(t('pad_default'), B, 'padImage', { max: 2000 })}
+    </div>${saveBtn}`;
+    $('#ss').onclick = () => saveSettings(B).then(render);
+  } else if (SETTAB === 'theme') {
+    sb.innerHTML = `<div class="grid g3"><div><label>${t('default_mode')}</label><select id="t_m">${['light', 'dark', 'white'].map(m => `<option value="${m}" ${(S.theme || 'light') === m ? 'selected' : ''}>${t(m)}</option>`).join('')}</select></div>
+    <div><label>${t('default_lang')}</label><select id="t_l"><option value="bn" ${S.lang !== 'en' ? 'selected' : ''}>বাংলা</option><option value="en" ${S.lang === 'en' ? 'selected' : ''}>English</option></select></div></div>
+    <div class="grid g3 mt"><div><label>${t('c_primary')}</label><input type="color" id="t_p" value="${esc(S.primary || '#0f5132')}"></div><div><label>${t('c_accent')}</label><input type="color" id="t_a" value="${esc(S.accent || '#1d4ed8')}"></div><div><label>${t('c_side')}</label><input type="color" id="t_s" value="${esc(S.sidebar || '#0f172a')}"></div></div>
+    <label class="chk mt"><input type="checkbox" id="t_em" ${S.showEmojis !== false ? 'checked' : ''}><span>${t('show_emojis')}</span></label>
+    <div class="mt"><label>${t('staff_roles')}</label><input id="t_r" value="${esc((S.staffRoles || []).join(', '))}"></div>${saveBtn}`;
+    ['t_p:primary', 't_a:accent', 't_s:sidebar'].forEach(x => { const [id, k] = x.split(':'); $('#' + id).oninput = e => { S[k] = e.target.value; applyTheme(); }; });
+    $('#ss').onclick = () => saveSettings({ theme: $('#t_m').value, lang: $('#t_l').value, primary: $('#t_p').value, accent: $('#t_a').value, sidebar: $('#t_s').value, showEmojis: $('#t_em').checked, staffRoles: $('#t_r').value.split(',').map(x => x.trim()).filter(Boolean) }).then(render);
+  } else if (SETTAB === 'master') settingsMaster(sb, saveBtn);
+}
+function settingsMaster(sb, saveBtn) {
+  const hid = new Set(S.menuHidden || []), rm = S.roleMenus || {};
+  const cols = JSON.parse(JSON.stringify(S.customCols || []));
+  const sheetNames = JSON.parse(JSON.stringify(S.sheetNames || {}));
+  const sheetColNames = JSON.parse(JSON.stringify(S.sheetColNames || {}));
+  const customSheets = JSON.parse(JSON.stringify(S.customSheets || []));
+  const lbl = S.menuLabels || {};
+  const labelRows = MENUS.filter(m => m[0] !== 'dashboard').map(m => `<div class="row" style="margin-bottom:8px;align-items:center"><div class="fit" style="min-width:170px"><b>${t(m[2])}</b></div><div><input data-ml="${m[0]}" placeholder="${t(m[2])}" value="${esc(lbl[m[0]] || '')}"></div></div>`).join('');
+  const ref = Calc.ORDER.map(k => {
+    const h = Calc.getHeads(k, S);
+    return `<tr><td><b>${esc(Calc.getTitle(k, S, lang))}</b> <span class="pill">${k}</span></td><td style="white-space:normal">${h.map((x, i) => `<b>${colLetter(i + 1)}</b>=${esc(x)}`).join(' · ')}</td></tr>`;
+  }).join('');
+
+  const matrixRows = MENUS.map(m => {
+    const k = m[0];
+    const isVisible = !hid.has(k);
+    const reqRole = rm[k] || (k === 'settings' ? 'admin' : (['purchase', 'audit', 'salary', 'staff', 'letter'].includes(k) ? 'moderator' : 'view'));
+    return `<tr>
+      <td><b>${t(m[2])}</b></td>
+      <td><label class="chk"><input type="checkbox" data-hm="${k}" ${isVisible ? 'checked' : ''}><span>${isVisible ? 'Visible' : 'Hidden'}</span></label></td>
+      <td><select data-rmk="${k}">
+        <option value="admin" ${reqRole === 'admin' ? 'selected' : ''}>Admin Only</option>
+        <option value="moderator" ${reqRole === 'moderator' ? 'selected' : ''}>Admin & Moderator</option>
+        <option value="view" ${reqRole === 'view' ? 'selected' : ''}>All (Admin, Moderator, Viewer)</option>
+      </select></td>
+    </tr>`;
+  }).join('');
+
+  sb.innerHTML = `<div class="set-sec">
+    <h4>${t('role_matrix') || 'Menu Access & Role Matrix'}</h4>
+    <div class="tw"><table><thead><tr><th>Menu Item</th><th>Show / Hide</th><th>Minimum Required Role</th></tr></thead><tbody>${matrixRows}</tbody></table></div>
+  </div>
+  <div class="set-sec">
+    <h4>${t('set_menu_names') || 'Sidebar Menu Names'}</h4>
+    <p class="muted" style="margin-top:0">${t('menu_names_hint') || 'Change the name shown in the sidebar. Leave blank for the default.'}</p>
+    <div class="grid g2">${labelRows}</div>
+  </div>
+  <div class="set-sec">
+    <h4>${lang === 'bn' ? 'POL State শিট ও কলামের নাম এডিট' : 'POL State Sheet Names & Column Letters Editor'}</h4>
+    <p class="muted" style="margin-top:0">${lang === 'bn' ? 'যেকোনো শিটের নাম ও প্রতিটি কলামের (A, B, C...) নাম নিজের মতো বদলাতে পারেন; প্রিন্ট ও Excel-এও আপডেট হবে।' : 'Customize any POL State sheet title and individual column letter headers (A, B, C...). Changes reflect in UI, Print, PDF, and Excel exports.'}</p>
+    <div id="scEditor"></div>
+  </div>
+  <div class="set-sec">
+    <h4>${lang === 'bn' ? 'কাস্টম Excel / POL শিট বিল্ডার (নিজের মতো শিট ও সূত্র তৈরি করুন)' : 'Custom POL Sheet Builder (Create Your Own Sheet & Formula Format)'}</h4>
+    <p class="muted" style="margin-top:0">${lang === 'bn' ? 'নিজের মতো শিট, কলাম এবং সূত্র (যেমন C*D, SUM(B:D)) বানিয়ে Save & Run দিলে POL State-এ সফটওয়্যারের মতো চালু হয়ে যাবে।' : 'Design your own custom sheet with Text, Date, Number & Formula columns. Click "Save & Run in POL" to add it live to POL State and Excel/PDF exports.'}</p>
+    <div id="csBuilder"></div>
+  </div>
+  <div class="set-sec">
+    <h4>${t('custom_cols')}</h4>
+    <p class="muted" style="margin-top:0">${t('formula_hint')}</p>
+    <div id="cc"></div><button class="btn sm" id="ac">＋ ${t('add_col')}</button>
+    <details class="mt"><summary>${t('col_ref')}</summary><div class="tw mt"><table><tbody>${ref}</tbody></table></div></details>
+  </div>${saveBtn}`;
+
+  renderSheetColEditor($('#scEditor'), sheetNames, sheetColNames);
+  renderCustomSheetBuilder($('#csBuilder'), customSheets, async cs => {
+    cs.active = true;
+    await saveSettings({ sheetNames, sheetColNames, customSheets });
+    RP.tab = 'custom_' + cs.id;
+    polOpen = true;
+    location.hash = '#/reports/custom_' + cs.id;
+  });
+
+  const sync = () => { $$('.cr').forEach((r, i) => { const o = cols[i]; $$('[data-f]', r).forEach(x => o[x.dataset.f] = x.type === 'checkbox' ? x.checked : x.value); }); };
+  const draw = () => {
+    $('#cc').innerHTML = cols.map((c, i) => `<div class="row cr" style="margin-bottom:8px"><div class="fit"><select data-f="sheet">${['p', 'a', 'm', 'f'].map(k => `<option value="${k}" ${c.sheet === k ? 'selected' : ''}>${esc(Calc.getTitle(k, S, lang))}</option>`).join('')}</select></div><div><input data-f="title" placeholder="${t('col_title')}" value="${esc(c.title)}"></div><div style="flex:2 1 240px"><input data-f="formula" placeholder="${t('formula')}" value="${esc(c.formula)}"></div><label class="chk fit"><input type="checkbox" data-f="total" ${c.total ? 'checked' : ''}><span>${t('with_total')}</span></label><div class="fit"><button class="btn sm danger" data-dc="${i}">✕</button></div></div>`).join('');
+    $$('[data-dc]').forEach(b => b.onclick = () => { sync(); cols.splice(+b.dataset.dc, 1); draw(); });
+  }; draw();
+  $('#ac').onclick = () => { sync(); cols.push({ sheet: 'a', title: '', formula: '', total: true }); draw(); };
+  $('#ss').onclick = () => {
+    sync();
+    const newHidden = $$('[data-hm]').filter(x => !x.checked).map(x => x.dataset.hm);
+    const newRoleMap = {};
+    $$('[data-rmk]').forEach(sel => newRoleMap[sel.dataset.rmk] = sel.value);
+    const menuLabels = {};
+    $$('[data-ml]').forEach(x => { if (x.value.trim()) menuLabels[x.dataset.ml] = x.value.trim(); });
+    saveSettings({ menuHidden: newHidden, roleMenus: newRoleMap, menuLabels, sheetNames, sheetColNames, customSheets, customCols: cols.filter(c => c.formula.trim()) }).then(render);
+  };
+}
+async function settingsUsers(sb) {
+  const us = await api('users'), roles = ['admin', 'moderator', 'accountant', 'view', 'ithead', 'management', 'staff', 'customer'];
+  sb.innerHTML = `<div class="tw"><table><thead><tr><th>${t('name')}</th><th>${t('username')}</th><th>${t('email')}</th><th>${t('role')}</th><th>${t('approved')}</th><th></th></tr></thead><tbody>${us.map(u => `<tr><td>${esc(u.name)}</td><td>${esc(u.username)}</td><td>${esc(u.email)}</td><td><select data-ur="${u.id}">${roles.map(r => `<option ${r === u.role ? 'selected' : ''}>${r}</option>`).join('')}</select></td><td>${u.approved ? '✓' : `<button class="btn sm pri" data-ua="${u.id}">${t('approve')}</button>`}</td><td>${u.id !== ME.id ? `<button class="btn sm danger" data-ud="${u.id}">${t('del')}</button>` : ''}</td></tr>`).join('')}</tbody></table></div>`;
+  $$('[data-ur]').forEach(s => s.onchange = async () => { try { await api('users/' + s.dataset.ur, { method: 'PUT', body: { role: s.value } }); toast(t('saved_ok')); } catch (e) { toast(e.message, 1); settingsUsers(sb); } });
+  $$('[data-ua]').forEach(b => b.onclick = async () => { await api('users/' + b.dataset.ua + '/approve', { method: 'POST', body: {} }); settingsUsers(sb); });
+  $$('[data-ud]').forEach(b => b.onclick = async () => { if (await uiConfirm(t('confirm_del'))) { await api('users/' + b.dataset.ud, { method: 'DELETE' }); settingsUsers(sb); } });
+}
+
+boot();

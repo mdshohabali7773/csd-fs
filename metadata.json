@@ -1,0 +1,6 @@
+{
+  "name": "CSD Filling Station Management System",
+  "description": "Comprehensive fuel depot management, POL state tracking, daily sales & purchase accounting, staff & vehicle management, and automated reporting system for CSD Filling Station.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
