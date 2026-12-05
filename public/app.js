@@ -747,7 +747,7 @@ const menuList = () => {
 };
 
 const menuLabel = key => (S.menuLabels || {})[key] || t((MENUS.find(m => m[0] === key) || [])[2] || key);
-let VIEW = 'home', polOpen = false;
+let VIEW = 'home', polOpen = false, salOpen = false;
 const hashPage = () => (location.hash.replace(/^#\/?/, '') || 'home');
 
 function showForcePassword() {
@@ -793,7 +793,7 @@ function render() {
   if (ME.mustChange) { if (!window._fpShown) { window._fpShown = true; showForcePassword(); } }
   else window._fpShown = false;
 
-  let p = raw, repTab = null, csModule = null;
+  let p = raw, repTab = null, csModule = null, salSec = null;
   const activeCustomSheets = (S.customSheets || []).filter(canSeeCustomSheet);
   const polCustomSheets = activeCustomSheets.filter(cs => (cs.placement || 'pol') !== 'menu');
   const menuCustomSheets = activeCustomSheets.filter(cs => cs.placement === 'menu' || cs.placement === 'both');
@@ -802,6 +802,10 @@ function render() {
     if (Calc.ORDER.includes(subTab) || (subTab.startsWith('custom_') && polCustomSheets.some(cs => 'custom_' + cs.id === subTab))) {
       p = 'reports'; repTab = subTab; RP.tab = repTab; polOpen = true;
     }
+  } else if (raw === 'salary' || raw.startsWith('salary/')) {
+    const reqSec = raw.split('/')[1] || 'fs';
+    const validSec = typeof SAL_SECTIONS !== 'undefined' && SAL_SECTIONS.some(s => s.id === reqSec) ? reqSec : 'fs';
+    p = 'salary'; salSec = validSec; SAL_SEC = validSec; salOpen = true;
   } else if (raw.startsWith('cs/')) {
     const cid = raw.slice(3);
     csModule = activeCustomSheets.find(cs => cs.id === cid) || null;
@@ -813,13 +817,21 @@ function render() {
   const csName = cs => (lang === 'bn' && cs.nameBn) ? cs.nameBn : cs.name;
   const activeCustom = repTab && repTab.startsWith('custom_') ? polCustomSheets.find(cs => 'custom_' + cs.id === repTab) : null;
   const repTitle = repTab ? (activeCustom ? csName(activeCustom) : Calc.getTitle(repTab, S, lang)) : '';
+  const salSecObj = (typeof SAL_SECTIONS !== 'undefined' && SAL_SECTIONS.find(s => s.id === (salSec || SAL_SEC))) || null;
+  const salSecLabel = salSecObj ? (lang === 'bn' ? salSecObj.nameBn : salSecObj.name) : '';
   const ttl = p === 'custom_mod' && csModule ? ((S.menuLabels || {})['cs_' + csModule.id] || csName(csModule))
-    : (p === 'reports' && repTab ? `${t('m_pol')} — ${repTitle}` : (cur ? menuLabel(cur[0]) : t('m_pol')));
+    : (p === 'reports' && repTab ? `${t('m_pol')} — ${repTitle}`
+      : (p === 'salary' && salSecLabel ? `${menuLabel('salary')} — ${salSecLabel}`
+        : (cur ? menuLabel(cur[0]) : t('m_pol'))));
 
   const role = currentRole();
   const customSubLinks = polCustomSheets.map((cs, cIdx) => `<a href="#/reports/custom_${esc(cs.id)}" class="${p === 'reports' && RP.tab === 'custom_' + cs.id && repTab ? 'on' : ''}">${Calc.ORDER.length + cIdx + 1}. ${esc(csName(cs))}</a>`).join('');
   const polDrop = `<button type="button" class="nav-drop ${polOpen || p === 'reports' ? 'open' : ''}" id="polToggle"><i>${svgIcon('reports')}</i><span>${t('m_pol')}</span><span class="arr">▾</span></button>
     <div class="nav-sub ${polOpen || p === 'reports' ? 'open' : ''}" id="polSub">${Calc.ORDER.map((k, idx) => `<a href="#/reports/${k}" class="${p === 'reports' && RP.tab === k && repTab ? 'on' : ''}">${idx + 1}. ${esc(Calc.getTitle(k, S, lang))}</a>`).join('')}${customSubLinks}</div>`;
+
+  const salList = typeof SAL_SECTIONS !== 'undefined' ? SAL_SECTIONS : [];
+  const salDrop = `<button type="button" class="nav-drop ${salOpen || p === 'salary' ? 'open' : ''}" id="salToggle"><i>${svgIcon('salary')}</i><span>${esc(menuLabel('salary'))}</span><span class="arr">▾</span></button>
+    <div class="nav-sub ${salOpen || p === 'salary' ? 'open' : ''}" id="salSub">${salList.map((sc, idx) => `<a href="#/salary/${esc(sc.id)}" class="${p === 'salary' && SAL_SEC === sc.id ? 'on' : ''}">${fi(idx + 1)}. ${esc(lang === 'bn' ? sc.nameBn : sc.name)}</a>`).join('')}</div>`;
 
   const csMenuLinks = menuCustomSheets.map(cs => {
     const lbl = (S.menuLabels || {})['cs_' + cs.id] || csName(cs);
@@ -830,6 +842,7 @@ function render() {
 
   let csLinksInjected = false;
   let navHtml = items.map(m => {
+    if (m[0] === 'salary') return salDrop;
     const link = `<a href="#/${m[0]}" class="${m[0] === p && !repTab ? 'on' : ''}"><i>${svgIcon(m[0])}</i>${esc(menuLabel(m[0]))}</a>`;
     if (m[0] === 'settings') { csLinksInjected = true; return csMenuLinks + link; }
     if (m[0] === 'dashboard' && role === 'view') return link + polDrop;
@@ -883,10 +896,15 @@ function render() {
   };
   $('#sideClose').onclick = $('#sideBg').onclick = closeSide;
   const pt = $('#polToggle'); if (pt) pt.onclick = () => { polOpen = !polOpen; pt.classList.toggle('open', polOpen); $('#polSub').classList.toggle('open', polOpen); };
+  const st = $('#salToggle'); if (st) st.onclick = () => { salOpen = !salOpen; st.classList.toggle('open', salOpen); $('#salSub').classList.toggle('open', salOpen); };
   $$('.nav a').forEach(a => a.onclick = () => { if (isMobile()) closeSide(); });
   const targetElem = $('#viewIn') || $('#view');
   if (p === 'custom_mod' && csModule) {
     pgCustomModule(targetElem, csModule).catch(e => { targetElem.innerHTML = `<div class="card bad">${esc(e.message)}</div>`; });
+    return;
+  }
+  if (p === 'salary') {
+    pgSalary(targetElem, salSec || 'fs').catch(e => { targetElem.innerHTML = `<div class="card bad">${esc(e.message)}</div>`; });
     return;
   }
   const pg = { dashboard: pgDash, purchase: pgPurchase, audit: pgAudit, salary: pgSalary, reports: pgReports, staff: pgStaff, letter: pgLetter, settings: pgSettings }[p];
@@ -1101,7 +1119,10 @@ async function doSave() {
     saveFloat('saved');
   } catch (e) { saveFloat(''); toast(e.message, 1); }
 }
-async function flushSave() { if (saveT) { clearTimeout(saveT); await doSave(); } }
+async function flushSave() {
+  if (saveT) { clearTimeout(saveT); await doSave(); }
+  if (typeof flushSalarySave === 'function') await flushSalarySave();
+}
 const monthBar = (extra = '') => `<div class="row mt" style="margin:0 0 14px;align-items:flex-end"><div class="fit"><label>${t('month')}</label><div style="display:flex;align-items:center;gap:6px"><input type="month" id="ym" value="${YM}" style="width:auto">${monthBnHint(YM)}</div></div>${extra}<div class="fit save-slot" id="saveState">${canEdit() ? '' : t('view_only')}</div></div>`;
 const bindMonth = fn => $('#ym').onchange = async e => { if (!e.target.value) return; await loadMonth(e.target.value); fn(); };
 const dis = () => canEdit() ? '' : 'disabled';

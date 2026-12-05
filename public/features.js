@@ -1,5 +1,14 @@
 'use strict';
-/* ===== OUTSOURCING SALARY MODULE + CUSTOM POL SHEETS + SHEET/COLUMN EDITOR ===== */
+/* ===== OUTSOURCING SALARY MODULE (5 SECTIONS) + CUSTOM POL SHEETS + SHEET/COLUMN EDITOR ===== */
+
+const SAL_SECTIONS = [
+  { id: 'fs', name: 'CSD Filling Station', nameBn: 'সিএসডি ফিলিং স্টেশন' },
+  { id: 'workshop', name: 'CSD Trust Automobile Workshop', nameBn: 'সিএসডি ট্রাস্ট অটোমোবাইল ওয়ার্কশপ' },
+  { id: 'parts', name: 'CSD Motor Parts Shop', nameBn: 'সিএসডি মোটর পার্টস শপ' },
+  { id: 'mt', name: 'CSD MT Section', nameBn: 'সিএসডি এমটি সেকশন' },
+  { id: 'security', name: 'CSD Security Section', nameBn: 'সিএসডি সিকিউরিটি সেকশন' }
+];
+const getSalSection = sec => SAL_SECTIONS.find(s => s.id === sec) || SAL_SECTIONS[0];
 
 function salComputeRow(r, pct) {
   const has = v => v !== undefined && v !== null && v !== '';
@@ -14,10 +23,28 @@ function salComputeRow(r, pct) {
   return { days, basic, houseRent, hrOver: has(r.houseRent), mobile, edn, conveyance, medical, utility, experties, gross, deduction, doDays, otherDoDays, totalDo, arear, arOver: has(r.arear), total };
 }
 
-let SAL_YM = '', SAL_DATA = null, SAL_SAVE_T = null;
-async function loadSalary(ym) {
+let SAL_YM = '', SAL_SEC = 'fs', SAL_DATA = null, SAL_SAVE_T = null, SAL_SAVING_CTX = null;
+async function doSalarySave(ym, sec, data) {
+  if (!ym || !data) return;
+  try {
+    await api(`salary/${ym}?sec=${encodeURIComponent(sec || 'fs')}`, { method: 'PUT', body: data });
+    saveFloat('saved');
+  } catch (e) { saveFloat(''); toast(e.message, 1); }
+}
+async function flushSalarySave() {
+  if (SAL_SAVE_T) {
+    clearTimeout(SAL_SAVE_T);
+    SAL_SAVE_T = null;
+    const ctx = SAL_SAVING_CTX;
+    SAL_SAVING_CTX = null;
+    if (ctx) await doSalarySave(ctx.ym, ctx.sec, ctx.data);
+  }
+}
+async function loadSalary(ym, sec = 'fs') {
+  await flushSalarySave();
   SAL_YM = ym;
-  SAL_DATA = await api('salary/' + ym);
+  SAL_SEC = getSalSection(sec).id;
+  SAL_DATA = await api(`salary/${ym}?sec=${encodeURIComponent(SAL_SEC)}`);
   SAL_DATA.rows = SAL_DATA.rows || [];
   SAL_DATA.signers = SAL_DATA.signers || ['Account', 'Manager', 'Audit', 'Head of Filling Station', 'CFO', 'DMD', 'MD'];
 }
@@ -25,19 +52,20 @@ function touchSalary() {
   if (!canEdit()) return;
   saveFloat('saving');
   clearTimeout(SAL_SAVE_T);
+  const ymSnap = SAL_YM, secSnap = SAL_SEC, dataSnap = SAL_DATA;
+  SAL_SAVING_CTX = { ym: ymSnap, sec: secSnap, data: dataSnap };
   SAL_SAVE_T = setTimeout(async () => {
     SAL_SAVE_T = null;
-    try {
-      await api('salary/' + SAL_YM, { method: 'PUT', body: SAL_DATA });
-      saveFloat('saved');
-    } catch (e) { saveFloat(''); toast(e.message, 1); }
+    SAL_SAVING_CTX = null;
+    await doSalarySave(ymSnap, secSnap, dataSnap);
   }, 600);
 }
 
 const SAL_HDR_BN = ['ক্রম', 'আইডি', 'কর্মচারীর নাম', 'পদবি', 'দিন', 'মূল বেতন', 'বাড়ি ভাড়া', 'মোবাইল', 'শিক্ষা', 'যাতায়াত', 'চিকিৎসা', 'ইউটিলিটি', 'দক্ষতা', 'মোট বেতন', 'কর্তন', 'ডি/ও', 'অন্যান্য ডি/ও', 'মোট ডি/ও', 'বকেয়া', 'নিট বেতন'];
 const SAL_HDR_EN = ['Sl', 'ID', 'Employee', 'Position', 'Days', 'Basic', 'House Rent', 'Mobile', 'Edn', 'Conv.', 'Med.', 'Util.', 'Exp.', 'Gross Salary', 'Deduction', 'D/O', 'Other D/O', 'Total D/O', 'Arear', 'Net Salary'];
 
-function salaryExportHtml(sal, ym) {
+function salaryExportHtml(sal, ym, sec = 'fs') {
+  const secInfo = getSalSection(sec);
   const pct = n(sal.houseRentPct) || 50;
   const label = typeof periodLabel === 'function' ? periodLabel(ym) : new Date(ym + '-01T00:00:00Z').toLocaleString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
   const comp = sal.rows.map((r, i) => ({ r, c: salComputeRow(r, pct), sl: i + 1 }));
@@ -47,8 +75,9 @@ function salaryExportHtml(sal, ym) {
   const f0 = v => Math.round(n(v)) === n(v) ? bnFmt(n(v).toLocaleString('en-IN')) : fm(n(v));
   const H = lang === 'bn' ? SAL_HDR_BN : SAL_HDR_EN;
   const subTxt = lang === 'bn' ? `(মাস: ${label})` : `(For the Month of ${label})`;
+  const unitName = secInfo.id === 'fs' ? (S.company || secInfo.name) : (lang === 'bn' ? secInfo.nameBn : secInfo.name);
   return `<section class="ps">
-    <div class="ph1">${S.logo ? `<img class="p-logo" src="${esc(S.logo)}">` : ''}<div><b class="p-comp" style="font-size:16px">${esc(S.company || 'CSD Filling Station')}</b><div><small class="p-addr">${esc(subTxt)}</small></div></div></div>
+    <div class="ph1">${S.logo ? `<img class="p-logo" src="${esc(S.logo)}">` : ''}<div><b class="p-comp" style="font-size:16px">${esc(unitName)}</b><div><small class="p-addr">${esc(subTxt)}</small></div></div></div>
     <h2 class="p-title">${esc(sal.title || (lang === 'bn' ? 'চুক্তিভিত্তিক জনবলের বেতন শিট' : 'Salary Sheet for Contractual Basis Manpower'))}</h2>
     <table>
       <thead><tr>${H.map(h => `<th>${esc(h)}</th>`).join('')}</tr></thead>
@@ -62,15 +91,18 @@ function salaryExportHtml(sal, ym) {
   </section>`;
 }
 
-async function pgSalary() {
+async function pgSalary(targetEl, secOverride) {
   if (!SAL_YM) SAL_YM = curYM();
-  const v = $('#viewIn') || $('#view');
+  if (secOverride) SAL_SEC = getSalSection(secOverride).id;
+  const v = targetEl || $('#viewIn') || $('#view');
   v.innerHTML = t('loading');
-  await loadSalary(SAL_YM);
+  await loadSalary(SAL_YM, SAL_SEC);
+  const secInfo = getSalSection(SAL_SEC);
   const ed = canEdit(), pct = n(SAL_DATA.houseRentPct) || 50;
   const bnFmt = val => (typeof toBnNum === 'function' ? toBnNum(val) : String(val ?? ''));
   const f0 = val => Math.round(n(val)) === n(val) ? bnFmt(n(val).toLocaleString('en-IN')) : fm(n(val));
   const disA = ed ? '' : 'disabled';
+  const fileTag = SAL_SEC === 'fs' ? `Salary-${SAL_YM}` : `Salary-${SAL_SEC}-${SAL_YM}`;
   const H = lang === 'bn' ? [
     'ক্রম', 'আইডি', 'কর্মচারীর নাম', 'পদবি', 'দিন', 'মূল বেতন', `বাড়ি ভাড়া (${bnFmt(pct)}%)`,
     'মোবাইল', 'শিক্ষা', 'যাতায়াত', 'চিকিৎসা', 'ইউটিলিটি', 'দক্ষতা',
@@ -82,6 +114,9 @@ async function pgSalary() {
   ];
 
   v.innerHTML = `<div class="card">
+    <div class="tabs" style="margin-bottom:12px">
+      ${SAL_SECTIONS.map(sc => `<button type="button" data-salsec="${sc.id}" class="${SAL_SEC === sc.id ? 'on' : ''}">${esc(lang === 'bn' ? sc.nameBn : sc.name)}</button>`).join('')}
+    </div>
     <div class="row" style="align-items:flex-end">
       <div class="fit"><label>${t('month')}</label><div style="display:flex;align-items:center;gap:6px"><input type="month" id="salYm" value="${SAL_YM}" style="width:auto">${typeof monthBnHint === 'function' ? monthBnHint(SAL_YM) : ''}</div></div>
       <div><label>${t('sal_title_lbl')}</label><input id="salTitle" value="${esc(SAL_DATA.title || '')}" ${disA}></div>
@@ -107,6 +142,10 @@ async function pgSalary() {
       <div><label>${lang === 'bn' ? 'স্বাক্ষরকারী পদবি (কমা দিয়ে)' : 'Signatory Labels (comma separated)'}</label><input id="salSigs" value="${esc((SAL_DATA.signers || []).join(', '))}" ${disA}></div>
     </div>
   </div>`;
+
+  $$('[data-salsec]', v).forEach(b => b.onclick = () => {
+    location.hash = '#/salary/' + b.dataset.salsec;
+  });
 
   const drawBody = () => {
     const pNow = n(SAL_DATA.houseRentPct) || 50;
@@ -193,7 +232,7 @@ async function pgSalary() {
     touchSalary();
   });
 
-  $('#salYm').onchange = async e => { if (!e.target.value) return; SAL_YM = e.target.value; pgSalary(); };
+  $('#salYm').onchange = async e => { if (!e.target.value) return; SAL_YM = e.target.value; pgSalary(v, SAL_SEC); };
   $('#salTitle').oninput = e => { SAL_DATA.title = e.target.value; touchSalary(); };
   $('#salHrPct').oninput = e => { SAL_DATA.houseRentPct = +e.target.value || 50; drawBody(); touchSalary(); };
   $('#salNote').oninput = e => { SAL_DATA.note = e.target.value; touchSalary(); };
@@ -201,12 +240,15 @@ async function pgSalary() {
 
   const addBtn = $('#salAddRow');
   if (addBtn) addBtn.onclick = () => {
-    SAL_DATA.rows.push({ empId: '', name: '', position: 'Nozzleman', days: 30, basic: 12600, houseRent: '', mobile: 500, edn: 600, conveyance: 400, medical: 350, utility: 250, experties: 0, deduction: 0, doDays: 0, otherDoDays: 0, arear: '' });
+    const newRow = SAL_SEC === 'fs'
+      ? { empId: '', name: '', position: 'Nozzleman', days: 30, basic: 12600, houseRent: '', mobile: 500, edn: 600, conveyance: 400, medical: 350, utility: 250, experties: 0, deduction: 0, doDays: 0, otherDoDays: 0, arear: '' }
+      : { empId: '', name: '', position: '', days: 30, basic: '', houseRent: '', mobile: '', edn: '', conveyance: '', medical: '', utility: '', experties: '', deduction: 0, doDays: 0, otherDoDays: 0, arear: '' };
+    SAL_DATA.rows.push(newRow);
     drawBody(); touchSalary();
   };
   const cpBtn = $('#salCopyPrev');
   if (cpBtn) cpBtn.onclick = async () => {
-    try { SAL_DATA = await api(`salary/${SAL_YM}/copy-prev`, { method: 'POST' }); toast(t('saved_ok')); pgSalary(); }
+    try { SAL_DATA = await api(`salary/${SAL_YM}/copy-prev?sec=${encodeURIComponent(SAL_SEC)}`, { method: 'POST' }); toast(t('saved_ok')); pgSalary(v, SAL_SEC); }
     catch (e) { toast(e.message, 1); }
   };
   const impBtn = $('#salImportStaff');
@@ -227,31 +269,31 @@ async function pgSalary() {
   $('#salBx').onclick = async () => {
     try {
       toast(t('downloading'));
-      const r = await fetch('/api/salary/export', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + getToken() }, body: JSON.stringify({ ym: SAL_YM, sal: SAL_DATA }) });
+      const r = await fetch('/api/salary/export', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + getToken() }, body: JSON.stringify({ ym: SAL_YM, sec: SAL_SEC, sal: SAL_DATA }) });
       if (!r.ok) throw new Error('Export failed');
-      triggerBlobDownload(await r.blob(), `Salary-${SAL_YM}.xlsx`);
+      triggerBlobDownload(await r.blob(), `${fileTag}.xlsx`);
     } catch (e) { toast(e.message, 1); }
   };
   $('#salBpdf').onclick = async () => {
-    const html = salaryExportHtml(SAL_DATA, SAL_YM);
+    const html = salaryExportHtml(SAL_DATA, SAL_YM, SAL_SEC);
     const hasBn = lang === 'bn' || /[\u0980-\u09FF]/.test(html);
     if (hasBn && typeof downloadHtmlAsPdf === 'function') {
-      return downloadHtmlAsPdf(html, `Salary-${SAL_YM}.pdf`, 'landscape');
+      return downloadHtmlAsPdf(html, `${fileTag}.pdf`, 'landscape');
     }
     try {
       toast(t('downloading') || 'PDF...');
-      const r = await fetch('/api/salary/pdf', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + getToken() }, body: JSON.stringify({ ym: SAL_YM, sal: SAL_DATA }) });
+      const r = await fetch('/api/salary/pdf', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + getToken() }, body: JSON.stringify({ ym: SAL_YM, sec: SAL_SEC, sal: SAL_DATA }) });
       if (!r.ok) throw new Error('PDF failed');
-      triggerBlobDownload(await r.blob(), `Salary-${SAL_YM}.pdf`, true);
+      triggerBlobDownload(await r.blob(), `${fileTag}.pdf`, true);
       toast(t('saved_ok'));
     } catch (e) {
-      if (typeof downloadHtmlAsPdf === 'function') return downloadHtmlAsPdf(html, `Salary-${SAL_YM}.pdf`, 'landscape');
+      if (typeof downloadHtmlAsPdf === 'function') return downloadHtmlAsPdf(html, `${fileTag}.pdf`, 'landscape');
       toast(e.message, 1);
     }
   };
   $('#salBp').onclick = () => {
-    const html = salaryExportHtml(SAL_DATA, SAL_YM);
-    openSheetPrint(html, 'landscape', `Salary-${SAL_YM}`);
+    const html = salaryExportHtml(SAL_DATA, SAL_YM, SAL_SEC);
+    openSheetPrint(html, 'landscape', `${fileTag} — ${secInfo.name}`);
   };
 }
 
