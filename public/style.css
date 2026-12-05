@@ -382,6 +382,11 @@ html[lang=bn] .tabs button{font-size:15.5px}
 .calc-float.fs .calc-btn{font-size:clamp(20px,4.2vh,40px);border-radius:14px}
 .calc-float.fs .calc-resize{display:none}
 .user-btn.guest{padding:7px;width:38px;height:38px;justify-content:center}
+.calc-ico-btn{width:38px;height:38px;border-radius:999px;display:inline-flex;align-items:center;justify-content:center;background:var(--card);border:1px solid var(--bd);color:var(--text);cursor:pointer;flex:none;transition:.15s;padding:0}
+.calc-ico-btn:hover{background:var(--hov);border-color:var(--pri);color:var(--pri)}
+.calc-ico-btn.on{background:var(--soft);border-color:var(--pri);color:var(--pri)}
+.calc-ico-btn .ico{width:18px;height:18px}
+.user-pop .up-item .ico{width:16px;height:16px;flex:none;opacity:.85}
 .pub-actions .user-wrap{z-index:60}
 .user-pop{z-index:80}
 

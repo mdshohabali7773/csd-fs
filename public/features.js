@@ -61,8 +61,8 @@ function touchSalary() {
   }, 600);
 }
 
-const SAL_HDR_BN = ['ক্রম', 'আইডি', 'কর্মচারীর নাম', 'পদবি', 'দিন', 'মূল বেতন', 'বাড়ি ভাড়া', 'মোবাইল', 'শিক্ষা', 'যাতায়াত', 'চিকিৎসা', 'ইউটিলিটি', 'দক্ষতা', 'মোট বেতন', 'কর্তন', 'ডি/ও', 'অন্যান্য ডি/ও', 'মোট ডি/ও', 'বকেয়া', 'নিট বেতন'];
-const SAL_HDR_EN = ['Sl', 'ID', 'Employee', 'Position', 'Days', 'Basic', 'House Rent', 'Mobile', 'Edn', 'Conv.', 'Med.', 'Util.', 'Exp.', 'Gross Salary', 'Deduction', 'D/O', 'Other D/O', 'Total D/O', 'Arear', 'Net Salary'];
+const SAL_HDR_BN = ['ক্রম', 'আইডি', 'কর্মচারীর নাম', 'পদবি', 'দিন', 'মূল বেতন', 'বাড়ি ভাড়া', 'মোবাইল', 'শিক্ষা', 'যাতায়াত', 'ইউটিলিটি', 'চিকিৎসা', 'দক্ষতা', 'মোট বেতন', 'কর্তন', 'ডি/ও', 'অন্যান্য ডি/ও', 'মোট ডি/ও', 'বকেয়া', 'নিট বেতন'];
+const SAL_HDR_EN = ['Sl', 'ID', 'Employee', 'Position', 'Days', 'Basic', 'House Rent', 'Mobile', 'Edn', 'Conv.', 'Util.', 'Med.', 'Exp.', 'Gross Salary', 'Deduction', 'D/O', 'Other D/O', 'Total D/O', 'Arear', 'Net Salary'];
 
 function salaryExportHtml(sal, ym, sec = 'fs') {
   const secInfo = getSalSection(sec);
@@ -82,8 +82,8 @@ function salaryExportHtml(sal, ym, sec = 'fs') {
     <table>
       <thead><tr>${H.map(h => `<th>${esc(h)}</th>`).join('')}</tr></thead>
       <tbody>
-        ${comp.map(({ r, c, sl }) => `<tr><td>${bnFmt(sl)}</td><td>${esc(r.empId || '')}</td><td>${esc(r.name || '')}</td><td>${esc(r.position || '')}</td><td style="text-align:right">${bnFmt(c.days)}</td><td style="text-align:right">${f0(c.basic)}</td><td style="text-align:right">${f0(c.houseRent)}</td><td style="text-align:right">${f0(c.mobile)}</td><td style="text-align:right">${f0(c.edn)}</td><td style="text-align:right">${f0(c.conveyance)}</td><td style="text-align:right">${f0(c.medical)}</td><td style="text-align:right">${f0(c.utility)}</td><td style="text-align:right">${f0(c.experties)}</td><td style="text-align:right"><b>${f0(c.gross)}</b></td><td style="text-align:right">${f0(c.deduction)}</td><td style="text-align:right">${bnFmt(c.doDays)}</td><td style="text-align:right">${bnFmt(c.otherDoDays)}</td><td style="text-align:right">${bnFmt(c.totalDo)}</td><td style="text-align:right">${f0(c.arear)}</td><td style="text-align:right"><b>${f0(c.total)}</b></td></tr>`).join('')}
-        <tr class="tot"><td colspan="4">${t('total')}</td><td style="text-align:right">${bnFmt(sumK('days'))}</td><td style="text-align:right">${f0(sumK('basic'))}</td><td style="text-align:right">${f0(sumK('houseRent'))}</td><td style="text-align:right">${f0(sumK('mobile'))}</td><td style="text-align:right">${f0(sumK('edn'))}</td><td style="text-align:right">${f0(sumK('conveyance'))}</td><td style="text-align:right">${f0(sumK('medical'))}</td><td style="text-align:right">${f0(sumK('utility'))}</td><td style="text-align:right">${f0(sumK('experties'))}</td><td style="text-align:right">${f0(sumK('gross'))}</td><td style="text-align:right">${f0(sumK('deduction'))}</td><td style="text-align:right">${bnFmt(sumK('doDays'))}</td><td style="text-align:right">${bnFmt(sumK('otherDoDays'))}</td><td style="text-align:right">${bnFmt(sumK('totalDo'))}</td><td style="text-align:right">${f0(sumK('arear'))}</td><td style="text-align:right">${f0(sumK('total'))}</td></tr>
+        ${comp.map(({ r, c, sl }) => `<tr><td>${bnFmt(sl)}</td><td>${esc(r.empId || '')}</td><td>${esc(r.name || '')}</td><td>${esc(r.position || '')}</td><td style="text-align:right">${bnFmt(c.days)}</td><td style="text-align:right">${f0(c.basic)}</td><td style="text-align:right">${f0(c.houseRent)}</td><td style="text-align:right">${f0(c.mobile)}</td><td style="text-align:right">${f0(c.edn)}</td><td style="text-align:right">${f0(c.conveyance)}</td><td style="text-align:right">${f0(c.utility)}</td><td style="text-align:right">${f0(c.medical)}</td><td style="text-align:right">${f0(c.experties)}</td><td style="text-align:right"><b>${f0(c.gross)}</b></td><td style="text-align:right">${f0(c.deduction)}</td><td style="text-align:right">${bnFmt(c.doDays)}</td><td style="text-align:right">${bnFmt(c.otherDoDays)}</td><td style="text-align:right">${bnFmt(c.totalDo)}</td><td style="text-align:right">${f0(c.arear)}</td><td style="text-align:right"><b>${f0(c.total)}</b></td></tr>`).join('')}
+        <tr class="tot"><td colspan="4">${t('total')}</td><td style="text-align:right">${bnFmt(sumK('days'))}</td><td style="text-align:right">${f0(sumK('basic'))}</td><td style="text-align:right">${f0(sumK('houseRent'))}</td><td style="text-align:right">${f0(sumK('mobile'))}</td><td style="text-align:right">${f0(sumK('edn'))}</td><td style="text-align:right">${f0(sumK('conveyance'))}</td><td style="text-align:right">${f0(sumK('utility'))}</td><td style="text-align:right">${f0(sumK('medical'))}</td><td style="text-align:right">${f0(sumK('experties'))}</td><td style="text-align:right">${f0(sumK('gross'))}</td><td style="text-align:right">${f0(sumK('deduction'))}</td><td style="text-align:right">${bnFmt(sumK('doDays'))}</td><td style="text-align:right">${bnFmt(sumK('otherDoDays'))}</td><td style="text-align:right">${bnFmt(sumK('totalDo'))}</td><td style="text-align:right">${f0(sumK('arear'))}</td><td style="text-align:right">${f0(sumK('total'))}</td></tr>
       </tbody>
     </table>
     ${sal.note ? `<p style="margin-top:10px;font-weight:700;font-size:11px">${esc(sal.note)}</p>` : ''}
@@ -105,11 +105,11 @@ async function pgSalary(targetEl, secOverride) {
   const fileTag = SAL_SEC === 'fs' ? `Salary-${SAL_YM}` : `Salary-${SAL_SEC}-${SAL_YM}`;
   const H = lang === 'bn' ? [
     'ক্রম', 'আইডি', 'কর্মচারীর নাম', 'পদবি', 'দিন', 'মূল বেতন', `বাড়ি ভাড়া (${bnFmt(pct)}%)`,
-    'মোবাইল', 'শিক্ষা', 'যাতায়াত', 'চিকিৎসা', 'ইউটিলিটি', 'দক্ষতা',
+    'মোবাইল', 'শিক্ষা', 'যাতায়াত', 'ইউটিলিটি', 'চিকিৎসা', 'দক্ষতা',
     'মোট বেতন', 'কর্তন', 'ডি/ও (দিন)', 'অন্যান্য ডি/ও', 'মোট (দিন)', 'বকেয়া (টাকা)', 'নিট বেতন'
   ] : [
     'Sl', 'ID', 'Employee', 'Position', 'Days', 'Basic', `House Rent (${pct}%)`,
-    'Mobile', 'Edn', 'Conv.', 'Med.', 'Util.', 'Exp.',
+    'Mobile', 'Edn', 'Conv.', 'Util.', 'Med.', 'Exp.',
     'Gross Salary', 'Deduction', 'D/O (Days)', 'Other D/O', 'Total (Days)', 'Arear (Tk)', 'Net Salary'
   ];
 
@@ -166,8 +166,8 @@ async function pgSalary(targetEl, secOverride) {
         ${numIn('mobile', r.mobile)}
         ${numIn('edn', r.edn)}
         ${numIn('conveyance', r.conveyance)}
-        ${numIn('medical', r.medical)}
         ${numIn('utility', r.utility)}
+        ${numIn('medical', r.medical)}
         ${numIn('experties', r.experties)}
         <td class="calc n" data-sc="gross:${i}"><b>${f0(c.gross)}</b></td>
         ${numIn('deduction', r.deduction)}
@@ -183,7 +183,7 @@ async function pgSalary(targetEl, secOverride) {
       <td class="n" data-st="days">${bnFmt(totals.days)}</td><td class="n" data-st="basic">${f0(totals.basic)}</td>
       <td class="n" data-st="houseRent">${f0(totals.houseRent)}</td><td class="n" data-st="mobile">${f0(totals.mobile)}</td>
       <td class="n" data-st="edn">${f0(totals.edn)}</td><td class="n" data-st="conveyance">${f0(totals.conveyance)}</td>
-      <td class="n" data-st="medical">${f0(totals.medical)}</td><td class="n" data-st="utility">${f0(totals.utility)}</td>
+      <td class="n" data-st="utility">${f0(totals.utility)}</td><td class="n" data-st="medical">${f0(totals.medical)}</td>
       <td class="n" data-st="experties">${f0(totals.experties)}</td><td class="n" data-st="gross">${f0(totals.gross)}</td>
       <td class="n" data-st="deduction">${f0(totals.deduction)}</td><td class="n" data-st="doDays">${bnFmt(totals.doDays)}</td>
       <td class="n" data-st="otherDoDays">${bnFmt(totals.otherDoDays)}</td><td class="n" data-st="totalDo">${bnFmt(totals.totalDo)}</td>

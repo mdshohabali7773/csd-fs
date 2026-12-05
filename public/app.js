@@ -121,7 +121,9 @@ const ICON_PATHS = {
   fuel: '<path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z"/>',
   calc: '<rect x="4" y="2" width="16" height="20" rx="2"/><line x1="8" y1="6" x2="16" y2="6"/><line x1="8" y1="11" x2="8.01" y2="11"/><line x1="12" y1="11" x2="12.01" y2="11"/><line x1="16" y1="11" x2="16.01" y2="11"/><line x1="8" y1="15" x2="8.01" y2="15"/><line x1="12" y1="15" x2="12.01" y2="15"/><line x1="16" y1="15" x2="16.01" y2="15"/>',
   box: '<path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/>',
-  cash: '<path d="M21 12V7H5a2 2 0 0 1 0-4h14v4"/><path d="M3 5v14a2 2 0 0 0 2 2h16v-5"/><path d="M18 12a2 2 0 0 0 0 4h4v-4Z"/>'
+  cash: '<path d="M21 12V7H5a2 2 0 0 1 0-4h14v4"/><path d="M3 5v14a2 2 0 0 0 2 2h16v-5"/><path d="M18 12a2 2 0 0 0 0 4h4v-4Z"/>',
+  camera: '<path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/>',
+  key: '<circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6"/><path d="m15.5 7.5 3 3L22 7l-3-3"/>'
 };
 const svgIcon = k => `<svg class="ico" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON_PATHS[k] || ''}</svg>`;
 
@@ -652,7 +654,7 @@ function renderAuth() {
 
 /* ===== shell & router ===== */
 function guestMenuHtml() {
-  return `<div class="user-wrap" id="userWrap">
+  return `<button type="button" class="calc-ico-btn" id="openCalcBtn" title="${esc(t('calc_open'))}" aria-label="${esc(t('calc_open'))}">${svgIcon('calc')}</button><div class="user-wrap" id="userWrap">
     <button type="button" class="user-btn guest" id="userBtn" title="${esc(t('language_label'))} / ${esc(t('theme_label'))}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg></button>
     <div class="user-pop" id="userPop"><div class="up-ctrl">
       <div class="up-row"><label>${t('language_label')}</label><div class="seg seg-sm">${['en', 'bn'].map(l => `<button class="${lang === l ? 'on' : ''}" data-lang="${l}">${l === 'en' ? 'EN' : 'বাং'}</button>`).join('')}</div></div>
@@ -662,7 +664,7 @@ function guestMenuHtml() {
 }
 function userMenuHtml(role) {
   if (!ME) return guestMenuHtml();
-  return `<div class="user-wrap" id="userWrap">
+  return `<button type="button" class="calc-ico-btn" id="openCalcBtn" title="${esc(t('calc_open'))}" aria-label="${esc(t('calc_open'))}">${svgIcon('calc')}</button><div class="user-wrap" id="userWrap">
     <button type="button" class="user-btn" id="userBtn" title="${esc(ME.name)}">${userAvHtml('av')}<span>${esc(ME.name)}</span></button>
     <div class="user-pop" id="userPop">
       <div class="up-hd">${userAvHtml('up-av-lg')}<div><b>${esc(ME.name)}</b><small>${esc(ME.username || ME.email || '')} · ${esc(trRole(role))}</small></div></div>
@@ -675,9 +677,8 @@ function userMenuHtml(role) {
         <div class="up-row"><label>${t('language_label')}</label><div class="seg seg-sm">${['en', 'bn'].map(l => `<button class="${lang === l ? 'on' : ''}" data-lang="${l}">${l === 'en' ? 'EN' : 'বাং'}</button>`).join('')}</div></div>
         <div class="up-row"><label>${t('theme_label')}</label><div class="seg seg-sm">${['light', 'dark', 'white'].map(m => `<button class="${(theme || S.theme || 'light') === m ? 'on' : ''}" data-theme="${m}" title="${esc(t(m))}" aria-label="${esc(t(m))}" style="display:inline-flex;align-items:center;justify-content:center;padding:4px 8px">${THEME_ICONS[m]}</button>`).join('')}</div></div>
       </div>
-      <label class="up-item" style="cursor:pointer;margin:0"><input type="file" id="upPhotoInp" accept="image/*" style="display:none"><span>📷 ${t('change_photo')}</span></label>
-      <button type="button" class="up-item" id="openCalcBtn">🧮 ${t('calc_open')}</button>
-      <button type="button" class="up-item" id="chgPassBtn">🔑 ${t('change_password')}</button>
+      <label class="up-item" style="cursor:pointer;margin:0"><input type="file" id="upPhotoInp" accept="image/*" style="display:none">${svgIcon('camera')}<span>${t('change_photo')}</span></label>
+      <button type="button" class="up-item" id="chgPassBtn">${svgIcon('key')}<span>${t('change_password')}</span></button>
       <button type="button" class="up-item bad" id="lo">⏻ ${t('logout')}</button>
     </div>
   </div>`;
@@ -698,10 +699,14 @@ function bindUserMenu() {
     } catch (er) { toast(er.message, 1); }
   };
   const openCalcBtn = $('#openCalcBtn');
-  if (openCalcBtn) openCalcBtn.onclick = () => {
-    $('#userPop').classList.remove('open');
-    if (window.openCalcWidget) window.openCalcWidget();
-  };
+  if (openCalcBtn) {
+    if (window.isCalcOpen) openCalcBtn.classList.toggle('on', !!window.isCalcOpen());
+    openCalcBtn.onclick = () => {
+      const pop = $('#userPop'); if (pop) pop.classList.remove('open');
+      if (window.toggleCalcWidget) window.toggleCalcWidget();
+      else if (window.openCalcWidget) window.openCalcWidget();
+    };
+  }
   const chg = $('#chgPassBtn'); if (chg) chg.onclick = () => {
     $('#userPop').classList.remove('open');
     const m = modal(`<div class="mh"><h3>${t('change_password')}</h3><button class="btn sm" id="cpCl">✕</button></div>
@@ -937,6 +942,8 @@ window.addEventListener('hashchange', async () => { await flushSave(); closeModa
   const dispFmt = v => toBnNum(String(v).replace(/\*/g, '×').replace(/\//g, '÷'));
 
   function drawCalc() {
+    const btn = $('#openCalcBtn');
+    if (btn) btn.classList.toggle('on', !!st.open);
     const dock = $('#calcDock');
     if (!dock) return;
     if (!st.open) { dock.innerHTML = ''; return; }
@@ -1088,9 +1095,12 @@ window.addEventListener('hashchange', async () => { await flushSave(); closeModa
     window._calcPressFn = press;
   }
 
-  window.openCalcWidget = () => { st.open = true; if (window.innerWidth <= 600) st.fs = true; saveSt(); drawCalc(); };
-  window.refreshCalcLang = () => { if (st.open) drawCalc(); };
-  if (st.open) setTimeout(drawCalc, 60);
+  const syncBtn = () => { const b = $('#openCalcBtn'); if (b) b.classList.toggle('on', !!st.open); };
+  window.isCalcOpen = () => !!st.open;
+  window.openCalcWidget = () => { st.open = true; if (window.innerWidth <= 600) st.fs = true; saveSt(); drawCalc(); syncBtn(); };
+  window.toggleCalcWidget = () => { st.open = !st.open; if (st.open && window.innerWidth <= 600) st.fs = true; saveSt(); drawCalc(); syncBtn(); };
+  window.refreshCalcLang = () => { if (st.open) drawCalc(); syncBtn(); };
+  if (st.open) setTimeout(() => { drawCalc(); syncBtn(); }, 60);
 })();
 
 /* ===== shared month data (Purchase / Audit / Reports) ===== */
