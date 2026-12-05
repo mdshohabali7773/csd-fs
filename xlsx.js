@@ -362,19 +362,20 @@ async function build(M, period, S, sheets, opts) {
   return wb;
 }
 
-async function buildSalaryXlsx(sal, ym, S) {
+async function buildSalaryXlsx(sal, ym, S, secInfo) {
   sal = sal || {};
   S = S || {};
   const wb = new ExcelJS.Workbook();
   wb.calcProperties = { fullCalcOnLoad: true };
   const label = new Date(ym + '-01T00:00:00Z').toLocaleString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
-  const ws = wb.addWorksheet(`Salary ${label}`.slice(0, 31));
+  const tabPrefix = secInfo && secInfo.id !== 'fs' ? secInfo.id.toUpperCase() : 'Salary';
+  const ws = wb.addWorksheet(`${tabPrefix} ${label}`.slice(0, 31));
   const F = s => ({ formula: s });
   const border = { top: { style: 'thin' }, left: { style: 'thin' }, bottom: { style: 'thin' }, right: { style: 'thin' } };
   const fill = argb => ({ type: 'pattern', pattern: 'solid', fgColor: { argb } });
 
   ws.mergeCells('A1:T1');
-  ws.getCell('A1').value = S.company || 'CSD Filling Station';
+  ws.getCell('A1').value = (secInfo && secInfo.id !== 'fs') ? secInfo.name : (S.company || 'CSD Filling Station');
   ws.getCell('A1').font = { bold: true, size: 15 };
   ws.getCell('A1').alignment = { horizontal: 'center', vertical: 'middle' };
 

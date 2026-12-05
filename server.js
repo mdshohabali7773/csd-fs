@@ -895,19 +895,34 @@ app.post('/api/qr-data', auth, async (req, res) => {
   } catch (e) { res.status(500).json({ error: 'QR generation failed' }); }
 });
 
-function blankSalary(ym) {
-  const pm = db.salaries[prevYm(ym)];
+const SAL_SECTIONS = [
+  { id: 'fs', name: 'CSD Filling Station', nameBn: 'সিএসডি ফিলিং স্টেশন' },
+  { id: 'workshop', name: 'CSD Trust Automobile Workshop', nameBn: 'সিএসডি ট্রাস্ট অটোমোবাইল ওয়ার্কশপ' },
+  { id: 'parts', name: 'CSD Motor Parts Shop', nameBn: 'সিএসডি মোটর পার্টস শপ' },
+  { id: 'mt', name: 'CSD MT Section', nameBn: 'সিএসডি এমটি সেকশন' },
+  { id: 'security', name: 'CSD Security Section', nameBn: 'সিএসডি সিকিউরিটি সেকশন' }
+];
+const SAL_SEC_IDS = SAL_SECTIONS.map(s => s.id);
+const normSalSec = s => SAL_SEC_IDS.includes(String(s || '')) ? String(s) : 'fs';
+const salKey = (ym, sec) => (!sec || sec === 'fs') ? ym : `${ym}__${sec}`;
+
+function blankSalary(ym, sec = 'fs') {
+  sec = normSalSec(sec);
+  const sInfo = SAL_SECTIONS.find(s => s.id === sec) || SAL_SECTIONS[0];
+  const pm = db.salaries[salKey(prevYm(ym), sec)];
   const baseSigs = ['Account', 'Manager', 'Audit', 'Head of Filling Station', 'CFO', 'DMD', 'MD'];
+  const defTitle = sec === 'fs' ? 'Salary Sheet for Contractual Basis Manpower' : `Salary Sheet — ${sInfo.name}`;
   if (pm && Array.isArray(pm.rows)) {
     return {
-      title: pm.title || 'Salary Sheet for Contractual Basis Manpower',
+      title: pm.title || defTitle,
+      section: sec,
       note: '',
       houseRentPct: pm.houseRentPct ?? 50,
       signers: Array.isArray(pm.signers) && pm.signers.length ? [...pm.signers] : baseSigs,
       rows: pm.rows.map(r => ({ ...r, deduction: 0, doDays: 0, otherDoDays: 0, arear: '' }))
     };
   }
-  return { title: 'Salary Sheet for Contractual Basis Manpower', note: '', houseRentPct: 50, signers: baseSigs, rows: [] };
+  return { title: defTitle, section: sec, note: '', houseRentPct: 50, signers: baseSigs, rows: [] };
 }
 function computeSalaryRows(sal) {
   const pct = num(sal.houseRentPct) || 50;
@@ -934,39 +949,51 @@ function computeSalaryRows(sal) {
   return { rows, tot };
 }
 app.get('/api/salary/:ym', auth, okYm, (req, res) => {
-  res.json(db.salaries[req.params.ym] || blankSalary(req.params.ym));
+  const sec = normSalSec(req.query.sec);
+  const key = salKey(req.params.ym, sec);
+  res.json(db.salaries[key] || blankSalary(req.params.ym, sec));
 });
 app.put('/api/salary/:ym', auth, okYm, async (req, res) => {
-  const b = req.body || {};
+  const b = req.body || {}, sec = normSalSec(req.query.sec);
   if (!Array.isArray(b.rows)) return res.status(400).json({ error: 'Bad salary data' });
-  db.salaries[req.params.ym] = b; await save(); res.json({ ok: true });
+  const key = salKey(req.params.ym, sec);
+  db.salaries[key] = { ...b, section: sec }; await save(); res.json({ ok: true });
 });
 app.post('/api/salary/:ym/copy-prev', auth, okYm, async (req, res) => {
-  const pm = db.salaries[prevYm(req.params.ym)];
+  const sec = normSalSec(req.query.sec);
+  const sInfo = SAL_SECTIONS.find(s => s.id === sec) || SAL_SECTIONS[0];
+  const pm = db.salaries[salKey(prevYm(req.params.ym), sec)];
   if (!pm || !Array.isArray(pm.rows) || !pm.rows.length) return res.status(404).json({ error: 'Previous month salary sheet not found' });
+  const defTitle = sec === 'fs' ? 'Salary Sheet for Contractual Basis Manpower' : `Salary Sheet — ${sInfo.name}`;
   const next = {
-    title: pm.title || 'Salary Sheet for Contractual Basis Manpower',
+    title: pm.title || defTitle,
+    section: sec,
     note: '',
     houseRentPct: pm.houseRentPct ?? 50,
     signers: Array.isArray(pm.signers) && pm.signers.length ? [...pm.signers] : ['Account', 'Manager', 'Audit', 'Head of Filling Station', 'CFO', 'DMD', 'MD'],
     rows: pm.rows.map(r => ({ ...r, deduction: 0, doDays: 0, otherDoDays: 0, arear: '' }))
   };
-  db.salaries[req.params.ym] = next; await save(); res.json(next);
+  db.salaries[salKey(req.params.ym, sec)] = next; await save(); res.json(next);
 });
 app.post('/api/salary/export', auth, async (req, res) => {
   try {
     const b = req.body || {}, ym = /^\d{4}-(0[1-9]|1[0-2])$/.test(b.ym || '') ? b.ym : dateStamp().slice(0, 7);
-    const sal = b.sal && Array.isArray(b.sal.rows) ? b.sal : (db.salaries[ym] || blankSalary(ym));
-    const wb = await buildXlsx.buildSalaryXlsx(sal, ym, db.settings);
+    const sec = normSalSec(b.sec);
+    const sInfo = SAL_SECTIONS.find(s => s.id === sec) || SAL_SECTIONS[0];
+    const sal = b.sal && Array.isArray(b.sal.rows) ? b.sal : (db.salaries[salKey(ym, sec)] || blankSalary(ym, sec));
+    const wb = await buildXlsx.buildSalaryXlsx(sal, ym, db.settings, sInfo);
+    const fileTag = sec === 'fs' ? `Salary-${ym}` : `Salary-${sec}-${ym}`;
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-    res.setHeader('Content-Disposition', `attachment; filename="Salary-${ym}.xlsx"`);
+    res.setHeader('Content-Disposition', `attachment; filename="${fileTag}.xlsx"`);
     await wb.xlsx.write(res); res.end();
   } catch (e) { console.error(e); res.status(500).json({ error: 'Salary export failed' }); }
 });
 app.post('/api/salary/pdf', auth, (req, res) => {
   try {
     const b = req.body || {}, ym = /^\d{4}-(0[1-9]|1[0-2])$/.test(b.ym || '') ? b.ym : dateStamp().slice(0, 7);
-    const sal = b.sal && Array.isArray(b.sal.rows) ? b.sal : (db.salaries[ym] || blankSalary(ym));
+    const sec = normSalSec(b.sec);
+    const sInfo = SAL_SECTIONS.find(s => s.id === sec) || SAL_SECTIONS[0];
+    const sal = b.sal && Array.isArray(b.sal.rows) ? b.sal : (db.salaries[salKey(ym, sec)] || blankSalary(ym, sec));
     const { rows, tot } = computeSalaryRows(sal);
     const { jsPDF } = require('jspdf');
     const autoTable = require('jspdf-autotable').default || require('jspdf-autotable');
@@ -974,7 +1001,7 @@ app.post('/api/salary/pdf', auth, (req, res) => {
     const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
     const pw = doc.internal.pageSize.getWidth();
     doc.setFont('helvetica', 'bold'); doc.setFontSize(14);
-    doc.text(String(db.settings.company || 'CSD Filling Station'), pw / 2, 12, { align: 'center' });
+    doc.text(String(sec === 'fs' ? (db.settings.company || sInfo.name) : sInfo.name), pw / 2, 12, { align: 'center' });
     doc.setFontSize(11);
     doc.text(String(sal.title || 'Salary Sheet for Contractual Basis Manpower'), pw / 2, 17, { align: 'center' });
     doc.setFont('helvetica', 'normal'); doc.setFontSize(9.5);
@@ -1006,8 +1033,9 @@ app.post('/api/salary/pdf', auth, (req, res) => {
       doc.text(String(sg), cx, y + 10, { align: 'center' });
     });
     const buf = Buffer.from(doc.output('arraybuffer'));
+    const fileTag = sec === 'fs' ? `Salary-${ym}` : `Salary-${sec}-${ym}`;
     res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('Content-Disposition', `attachment; filename="Salary-${ym}.pdf"`);
+    res.setHeader('Content-Disposition', `attachment; filename="${fileTag}.pdf"`);
     res.send(buf);
   } catch (e) { console.error(e); res.status(500).json({ error: 'Salary PDF failed' }); }
 });
