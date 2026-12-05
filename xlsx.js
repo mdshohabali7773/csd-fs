@@ -389,7 +389,7 @@ async function buildSalaryXlsx(sal, ym, S, secInfo) {
   ws.getCell('A3').font = { bold: true, size: 11 };
   ws.getCell('A3').alignment = { horizontal: 'center', vertical: 'middle' };
 
-  const headers = ['Sl', 'ID', 'Employee', 'Position', 'Days', 'Basic', 'House Rent', 'Mobile', 'Edn', 'Conveyance', 'Medical', 'Utility', 'Experties', 'Gross Salary', 'Deduction Salary', 'D/O (Days)', 'Other D/O (Days)', 'Total (Days)', 'Arear (Amount)', 'Net Salary'];
+  const headers = ['Sl', 'ID', 'Employee', 'Position', 'Days', 'Basic', 'House Rent', 'Mobile', 'Edn', 'Conveyance', 'Utility', 'Medical', 'Experties', 'Gross Salary', 'Deduction Salary', 'D/O (Days)', 'Other D/O (Days)', 'Total (Days)', 'Arear (Amount)', 'Net Salary'];
   headers.forEach((h, i) => {
     const c = ws.getCell(5, i + 1);
     c.value = h; c.font = { bold: true, size: 10 };
@@ -408,7 +408,7 @@ async function buildSalaryXlsx(sal, ym, S, secInfo) {
     const arearVal = hasVal(row.arear) ? n(row.arear) : F(`(F${r}/30)*R${r}`);
     const vals = [
       idx + 1, row.empId || '', row.name || '', row.position || '', days,
-      n(row.basic), hrVal, n(row.mobile), n(row.edn), n(row.conveyance), n(row.medical), n(row.utility), n(row.experties),
+      n(row.basic), hrVal, n(row.mobile), n(row.edn), n(row.conveyance), n(row.utility), n(row.medical), n(row.experties),
       F(`SUM(F${r}:M${r})`), n(row.deduction), n(row.doDays), n(row.otherDoDays),
       F(`P${r}+Q${r}`), arearVal, F(`N${r}+S${r}-O${r}`)
     ];

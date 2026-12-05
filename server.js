@@ -1007,9 +1007,9 @@ app.post('/api/salary/pdf', auth, (req, res) => {
     doc.setFont('helvetica', 'normal'); doc.setFontSize(9.5);
     doc.text(`(For the Month of ${label})`, pw / 2, 22, { align: 'center' });
     const f0 = v => Math.round(num(v)) === num(v) ? num(v).toLocaleString('en-IN') : num(v).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-    const head = [['Sl', 'ID', 'Employee', 'Position', 'Days', 'Basic', 'House Rent', 'Mobile', 'Edn', 'Conv.', 'Med.', 'Util.', 'Exp.', 'Gross', 'Deduct', 'D/O', 'Oth D/O', 'Tot D/O', 'Arear', 'Net Salary']];
-    const body = rows.map(r => [r.sl, r.empId || '', r.name || '', r.position || '', r.days, f0(r.basic), f0(r.houseRent), f0(r.mobile), f0(r.edn), f0(r.conveyance), f0(r.medical), f0(r.utility), f0(r.experties), f0(r.gross), f0(r.deduction), r.doDays, r.otherDoDays, r.totalDo, f0(r.arear), f0(r.total)]);
-    body.push(['Total', '', '', '', tot.days, f0(tot.basic), f0(tot.houseRent), f0(tot.mobile), f0(tot.edn), f0(tot.conveyance), f0(tot.medical), f0(tot.utility), f0(tot.experties), f0(tot.gross), f0(tot.deduction), tot.doDays, tot.otherDoDays, tot.totalDo, f0(tot.arear), f0(tot.total)]);
+    const head = [['Sl', 'ID', 'Employee', 'Position', 'Days', 'Basic', 'House Rent', 'Mobile', 'Edn', 'Conv.', 'Util.', 'Med.', 'Exp.', 'Gross', 'Deduct', 'D/O', 'Oth D/O', 'Tot D/O', 'Arear', 'Net Salary']];
+    const body = rows.map(r => [r.sl, r.empId || '', r.name || '', r.position || '', r.days, f0(r.basic), f0(r.houseRent), f0(r.mobile), f0(r.edn), f0(r.conveyance), f0(r.utility), f0(r.medical), f0(r.experties), f0(r.gross), f0(r.deduction), r.doDays, r.otherDoDays, r.totalDo, f0(r.arear), f0(r.total)]);
+    body.push(['Total', '', '', '', tot.days, f0(tot.basic), f0(tot.houseRent), f0(tot.mobile), f0(tot.edn), f0(tot.conveyance), f0(tot.utility), f0(tot.medical), f0(tot.experties), f0(tot.gross), f0(tot.deduction), tot.doDays, tot.otherDoDays, tot.totalDo, f0(tot.arear), f0(tot.total)]);
     autoTable(doc, {
       startY: 25, head, body, theme: 'grid',
       styles: { fontSize: 6.8, cellPadding: 1.3, textColor: [0, 0, 0], lineColor: [80, 80, 80], lineWidth: 0.2 },
