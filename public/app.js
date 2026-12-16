@@ -1138,12 +1138,30 @@ const bindMonth = fn => $('#ym').onchange = async e => { if (!e.target.value) re
 const dis = () => canEdit() ? '' : 'disabled';
 
 /* ===== DASHBOARD ===== */
-const KPI = [['purchase', 'c_purchase', 'tk_unit', '#6366f1'], ['cash', 'c_cash', 'tk_unit', '#16a34a'], ['credit', 'c_credit', 'tk_unit', '#f59e0b'], ['gross', 'c_gross', 'tk_unit', '#0ea5e9'], ['fuelLtr', 'c_fuel_ltr', 'ltr_unit', '#8b5cf6'], ['fuelTk', 'c_fuel_tk', 'tk_unit', '#ec4899'],
-['octLtr', 'c_oct_ltr', 'ltr_unit', '#ef4444'], ['octTk', 'c_oct_tk', 'tk_unit', '#f97316'], ['dslLtr', 'c_dsl_ltr', 'ltr_unit', '#14b8a6'], ['dslTk', 'c_dsl_tk', 'tk_unit', '#06b6d4'], ['parts', 'c_parts', 'tk_unit', '#84cc16'], ['net', 'c_net', 'tk_unit', '#22c55e'], ['revenue', 'c_rev', 'tk_unit', '#3b82f6'], ['avg', 'c_avg', 'tk_unit', '#a855f7']];
-const DS = { mode: 'daily', ym: curYM(), year: new Date().getFullYear(), from: curYM() + '-01', to: todayStr(), key: 'revenue' };
+const KPI_FS = [
+  ['purchase', 'c_purchase', 'tk_unit', '#6366f1'],
+  ['fuelCash', 'c_cash', 'tk_unit', '#16a34a'],
+  ['fuelCredit', 'c_credit', 'tk_unit', '#f59e0b'],
+  ['fuelGross', 'c_gross', 'tk_unit', '#0ea5e9'],
+  ['fuelLtr', 'c_fuel_ltr', 'ltr_unit', '#8b5cf6'],
+  ['fuelTk', 'c_fuel_tk', 'tk_unit', '#ec4899'],
+  ['octLtr', 'c_oct_ltr', 'ltr_unit', '#ef4444'],
+  ['octTk', 'c_oct_tk', 'tk_unit', '#f97316'],
+  ['dslLtr', 'c_dsl_ltr', 'ltr_unit', '#14b8a6'],
+  ['dslTk', 'c_dsl_tk', 'tk_unit', '#06b6d4'],
+  ['fuelNet', 'c_net', 'tk_unit', '#22c55e'],
+  ['fuelAvg', 'c_avg', 'tk_unit', '#a855f7']
+];
+const KPI_MP = [
+  ['parts', 'c_mp_sell', 'tk_unit', '#84cc16'],
+  ['motorCogs', 'c_mp_cogs', 'tk_unit', '#f97316'],
+  ['motorGross', 'c_mp_gross', 'tk_unit', '#10b981']
+];
+const KPI = [...KPI_FS, ...KPI_MP];
+const DS = { mode: 'daily', ym: curYM(), year: new Date().getFullYear(), from: curYM() + '-01', to: todayStr(), key: 'fuelTk' };
 const periodM = (from, to) => api(`period?from=${from}&to=${to}`).then(r => r.M);
 async function dashData() {
-  const key = DS.key;
+  const key = KPI.some(x => x[0] === DS.key) ? DS.key : 'fuelTk';
   if (DS.mode === 'monthly') {
     const cs = await Promise.all(Array.from({ length: 12 }, async (_, i) => { const ym = DS.year + '-' + String(i + 1).padStart(2, '0'), f = ym + '-01', e = ym + '-' + lastDay(ym); return Calc.compute(await periodM(f, e), { from: f, to: e }); }));
     return { t: Calc.addT(cs.map(c => c.t)), series: cs.map((c, i) => [lang === 'bn' ? BN_MONTHS_SHORT[i] : new Date(2000, i, 1).toLocaleString('en-US', { month: 'short' }), c.t[key]]) };
@@ -1152,9 +1170,11 @@ async function dashData() {
   if (!from || !to || from > to) throw new Error('Bad range');
   const M = DS.mode === 'daily' ? await api('month/' + DS.ym) : await periodM(from, to);
   const c = Calc.compute(M, DS.mode === 'daily' ? DS.ym : { from, to });
-  if (c.days.length <= 62) return { t: c.t, series: c.days.map(d => [fi(d.date.slice(8)), key === 'avg' ? d.revenue : d[key]]) };
-  const g = {}; c.days.forEach(d => { const m = d.date.slice(0, 7); (g[m] = g[m] || { v: 0, r: 0, dd: 0 }); g[m].v += key === 'avg' ? d.revenue : d[key]; g[m].dd += d.hasData ? 1 : 0; });
-  return { t: c.t, series: Object.entries(g).map(([m, x]) => [fi(m.slice(2)), key === 'avg' ? x.v / (x.dd || 1) : x.v]) };
+  const isAvgKey = key === 'avg' || key === 'fuelAvg';
+  const dayVal = d => key === 'fuelAvg' ? d.fuelTk : key === 'avg' ? d.revenue : d[key];
+  if (c.days.length <= 62) return { t: c.t, series: c.days.map(d => [fi(d.date.slice(8)), dayVal(d)]) };
+  const g = {}; c.days.forEach(d => { const m = d.date.slice(0, 7); (g[m] = g[m] || { v: 0, dd: 0 }); g[m].v += dayVal(d); g[m].dd += d.hasData ? 1 : 0; });
+  return { t: c.t, series: Object.entries(g).map(([m, x]) => [fi(m.slice(2)), isAvgKey ? x.v / (x.dd || 1) : x.v]) };
 }
 function barChart(series) {
   if (!series.length || series.every(s => !s[1])) return `<p class="muted" style="text-align:center;padding:60px 0">${t('no_data')}</p>`;
@@ -1163,7 +1183,7 @@ function barChart(series) {
   let s = `<svg viewBox="0 0 ${W} ${H}">`;
   for (let i = 0; i <= ticks; i++) {
     const v = mn + rg * i / ticks, yy = y(v);
-    const lbl = Math.abs(v) >= 1e6 ? (v / 1e6).toFixed(1) + (lang === 'bn' ? 'M' : 'M') : Math.abs(v) >= 1e3 ? (v / 1e3).toFixed(0) + (lang === 'bn' ? 'K' : 'k') : v.toFixed(0);
+    const lbl = Math.abs(v) >= 1e6 ? (v / 1e6).toFixed(1) + 'M' : Math.abs(v) >= 1e3 ? (v / 1e3).toFixed(0) + 'k' : v.toFixed(0);
     s += `<line x1="${L}" x2="${W - 6}" y1="${yy}" y2="${yy}" stroke="currentColor" opacity=".1"/><text x="${L - 8}" y="${yy + 4}" text-anchor="end">${esc(fi(lbl))}</text>`;
   }
   const step = Math.ceil(series.length / 16);
@@ -1178,20 +1198,184 @@ function barChart(series) {
 }
 async function pgDash() {
   await flushSave();
+  if (!KPI.some(x => x[0] === DS.key)) DS.key = 'fuelTk';
   const v = $('#viewIn') || $('#view');
   v.innerHTML = `<div class="card"><div class="row" style="align-items:center"><div class="fit"><div class="seg">${['daily', 'monthly', 'custom'].map(m => `<button data-m="${m}" class="${DS.mode === m ? 'on' : ''}">${t(m)}</button>`).join('')}</div></div>
   ${DS.mode === 'daily' ? `<div class="fit" style="display:flex;align-items:center;gap:6px"><input type="month" id="dm" value="${DS.ym}" style="width:auto">${monthBnHint(DS.ym)}</div>` : DS.mode === 'monthly' ? `<div class="fit"><input type="number" id="dy" value="${DS.year}" min="2000" max="2100" style="width:110px"></div>` : `<div class="fit"><input type="date" id="df" value="${DS.from}" style="width:auto"></div><div class="fit"><input type="date" id="dt" value="${DS.to}" style="width:auto"></div>`}
   <div class="muted">${t('click_card')}</div></div></div>
-  <div class="kpis mt" id="kp"></div><div class="card chart mt"><h3 id="ct" style="margin-bottom:10px"></h3><div id="cg">${t('loading')}</div></div>`;
+  <div id="kp"></div>
+  <div class="card chart mt"><h3 id="ct" style="margin-bottom:10px"></h3><div id="cg">${t('loading')}</div></div>`;
   $$('[data-m]').forEach(b => b.onclick = () => { DS.mode = b.dataset.m; pgDash(); });
   const bind = (id, k, num) => { const e = $('#' + id); if (e) e.onchange = () => { DS[k] = num ? +e.value : e.value; pgDash(); }; };
   bind('dm', 'ym'); bind('dy', 'year', 1); bind('df', 'from'); bind('dt', 'to');
   let d; try { d = await dashData(); } catch (e) { $('#cg').innerHTML = `<span class="bad">${esc(e.message)}</span>`; return; }
-  $('#kp').innerHTML = KPI.map(([k, lb, u, c]) => `<button class="kpi ${DS.key === k ? 'on' : ''}" data-k="${k}" style="--c:${c}"><small>${t(lb)}</small><b>${fm(d.t[k])}</b><em>${t(u)}</em></button>`).join('');
+  const cardBtn = ([k, lb, u, c]) => `<button class="kpi ${DS.key === k ? 'on' : ''}" data-k="${k}" style="--c:${c}"><small>${t(lb)}</small><b>${fm(d.t[k])}</b><em>${t(u)}</em></button>`;
+  $('#kp').innerHTML = `
+    <div class="dash-sec mt">
+      <div class="dash-sec-h"><span class="dash-dot" style="--c:var(--pri)"></span><h3>${esc(t('dash_fs_title'))}</h3></div>
+      <div class="kpis">${KPI_FS.map(cardBtn).join('')}</div>
+    </div>
+    <div class="dash-sec mt">
+      <div class="dash-sec-h"><span class="dash-dot" style="--c:#84cc16"></span><h3>${esc(t('dash_mp_title'))}</h3></div>
+      <div class="kpis">${KPI_MP.map(cardBtn).join('')}</div>
+    </div>`;
   $$('.kpi').forEach(b => b.onclick = () => { DS.key = b.dataset.k; pgDash(); });
-  const cur = KPI.find(x => x[0] === DS.key);
-  $('#ct').textContent = `${t('graph_of')} ${t(cur[1])} — ${t(DS.mode)}`; $('#cg').innerHTML = barChart(d.series);
+  const cur = KPI.find(x => x[0] === DS.key) || KPI_FS[0];
+  const secTag = KPI_MP.some(x => x[0] === cur[0]) ? t('dash_mp_title') : t('dash_fs_title');
+  $('#ct').textContent = `${t('graph_of')} ${secTag} — ${t(cur[1])} (${t(DS.mode)})`;
+  $('#cg').innerHTML = barChart(d.series);
 }
+
+/* ===== SL DOUBLE-CLICK DRAG & DROP ROW REORDERING ===== */
+window.enableRowReorder = function enableRowReorder(tableEl, opts) {
+  if (!tableEl || tableEl._reorderBound) return;
+  tableEl._reorderBound = true;
+  const rowSel = opts.rowSelector || 'tbody tr[data-rsl]';
+  const slSel = opts.slSelector || '[data-sl]';
+  let activeSrc = null, dropPos = null, holdActive = false, movedOnDrag = false, startY = 0;
+  let clickTimer = null, ignoreClickUntil = 0;
+
+  const getRows = () => [...tableEl.querySelectorAll(rowSel)];
+  const clearVisuals = () => {
+    tableEl.querySelectorAll('.row-drag-src,.drop-above,.drop-below').forEach(el => el.classList.remove('row-drag-src', 'drop-above', 'drop-below'));
+    const ban = document.getElementById('slMoveBanner');
+    if (ban) ban.remove();
+  };
+  const showBanner = srcIdx => {
+    let ban = document.getElementById('slMoveBanner');
+    if (!ban) {
+      ban = document.createElement('div');
+      ban.id = 'slMoveBanner';
+      ban.className = 'sl-move-banner';
+      document.body.appendChild(ban);
+    }
+    ban.innerHTML = lang === 'bn'
+      ? `<b>SL ${fi(srcIdx + 1)}</b> সরানো হচ্ছে — দুটি সারির মাঝে টেনে ছাড়ুন বা ক্লিক করুন (বাতিল: Esc)`
+      : `Moving <b>SL ${srcIdx + 1}</b> — drag or click between target rows to place (Esc to cancel)`;
+  };
+  const calcSlot = clientY => {
+    const rows = getRows();
+    if (!rows.length) return 0;
+    for (let i = 0; i < rows.length; i++) {
+      const r = rows[i].getBoundingClientRect();
+      if (clientY < r.top + r.height / 2) return i;
+    }
+    return rows.length;
+  };
+  const applyIndicator = slot => {
+    const rows = getRows();
+    rows.forEach(r => r.classList.remove('drop-above', 'drop-below'));
+    if (slot === null || !rows.length) return;
+    if (slot < rows.length) rows[slot].classList.add('drop-above');
+    if (slot > 0) rows[slot - 1].classList.add('drop-below');
+  };
+  const cleanup = () => {
+    activeSrc = null; dropPos = null; holdActive = false; movedOnDrag = false;
+    window.removeEventListener('pointermove', onMove);
+    window.removeEventListener('pointerup', onUp);
+    window.removeEventListener('keydown', onKey);
+    document.removeEventListener('click', onDocClick, true);
+    clearVisuals();
+  };
+  const commitMove = (srcIdx, rawSlot) => {
+    cleanup();
+    if (srcIdx === null || rawSlot === null || rawSlot === srcIdx || rawSlot === srcIdx + 1) return;
+    const toIdx = rawSlot > srcIdx ? rawSlot - 1 : rawSlot;
+    if (toIdx !== srcIdx && typeof opts.onMove === 'function') opts.onMove(srcIdx, toIdx);
+  };
+  const onMove = ev => {
+    if (activeSrc === null) return;
+    const slot = calcSlot(ev.clientY);
+    dropPos = slot;
+    if (Math.abs(ev.clientY - startY) > 6 || (slot !== activeSrc && slot !== activeSrc + 1)) movedOnDrag = true;
+    applyIndicator(slot);
+  };
+  const onUp = ev => {
+    if (!holdActive) return;
+    holdActive = false;
+    const rows = getRows();
+    const s = dropPos !== null ? dropPos : calcSlot(ev.clientY);
+    if (movedOnDrag && s !== activeSrc && s !== activeSrc + 1 && s >= 0 && s <= rows.length) {
+      ignoreClickUntil = Date.now() + 250;
+      commitMove(activeSrc, s);
+    }
+  };
+  const onKey = ev => { if (ev.key === 'Escape') cleanup(); };
+  const onDocClick = ev => {
+    if (activeSrc === null) return;
+    if (Date.now() < ignoreClickUntil) { ev.preventDefault(); ev.stopPropagation(); return; }
+    if (!tableEl.contains(ev.target)) { cleanup(); return; }
+    const rows = getRows();
+    const s = calcSlot(ev.clientY);
+    ev.preventDefault(); ev.stopPropagation();
+    if (s === activeSrc || s === activeSrc + 1) { cleanup(); return; }
+    if (s >= 0 && s <= rows.length) commitMove(activeSrc, s);
+  };
+  const startReorder = (idx, clientY, isHold) => {
+    cleanup();
+    const rows = getRows();
+    if (idx < 0 || idx >= rows.length) return;
+    activeSrc = idx; dropPos = idx; holdActive = isHold; movedOnDrag = false; startY = clientY;
+    rows[idx].classList.add('row-drag-src');
+    showBanner(idx);
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('keydown', onKey);
+    document.addEventListener('click', onDocClick, true);
+  };
+
+  tableEl.addEventListener('pointerdown', e => {
+    if (typeof opts.isEditable === 'function' && !opts.isEditable()) return;
+    const slCell = e.target.closest(slSel);
+    if (!slCell || e.target.closest('button,input,select,a')) return;
+    const row = slCell.closest(rowSel);
+    if (!row) return;
+    const idx = getRows().indexOf(row);
+    if (idx < 0) return;
+    if (e.detail >= 2) {
+      if (clickTimer) { clearTimeout(clickTimer); clickTimer = null; }
+      e.preventDefault();
+      ignoreClickUntil = Date.now() + 260;
+      startReorder(idx, e.clientY, true);
+    }
+  });
+
+  tableEl.addEventListener('dblclick', e => {
+    if (typeof opts.isEditable === 'function' && !opts.isEditable()) return;
+    const slCell = e.target.closest(slSel);
+    if (!slCell || e.target.closest('button,input,select,a')) return;
+    if (clickTimer) { clearTimeout(clickTimer); clickTimer = null; }
+    if (activeSrc === null) {
+      const row = slCell.closest(rowSel);
+      const idx = row ? getRows().indexOf(row) : -1;
+      if (idx >= 0) {
+        e.preventDefault();
+        ignoreClickUntil = Date.now() + 220;
+        startReorder(idx, e.clientY, false);
+      }
+    }
+  });
+
+  if (typeof opts.onSingleClick === 'function') {
+    tableEl.addEventListener('click', e => {
+      if (activeSrc !== null || Date.now() < ignoreClickUntil) return;
+      const slCell = e.target.closest(slSel);
+      if (!slCell || e.target.closest('button,input,select,a')) return;
+      if (e.detail >= 2) {
+        if (clickTimer) { clearTimeout(clickTimer); clickTimer = null; }
+        return;
+      }
+      const row = slCell.closest(rowSel);
+      const idx = row ? getRows().indexOf(row) : -1;
+      if (idx < 0) return;
+      if (clickTimer) clearTimeout(clickTimer);
+      clickTimer = setTimeout(() => {
+        clickTimer = null;
+        if (activeSrc === null) opts.onSingleClick(idx, slCell);
+      }, 220);
+    });
+  }
+};
 
 /* ===== PURCHASE ===== */
 const P_IN = [['date', 'date', 'date'], ['checkNo', 'check_no', 'text'], ['checkAmount', 'check_amt', 'number'], ['poNo', 'po_no', 'text'], ['dLtr', 'd_ltr', 'number'], ['dRate', 'd_rate', 'number'], ['oLtr', 'o_ltr', 'number'], ['oRate', 'o_rate', 'number'], ['depot', 'depot', 'text'], ['lorry', 'lorry', 'number']];
@@ -1233,12 +1417,12 @@ async function pgPurchase() {
   const lbl = { date: 'date', checkNo: 'check_no', checkAmount: 'check_amt', poNo: 'po_no', dLtr: 'd_ltr', dRate: 'd_rate', '@dT': 'd_tot', oLtr: 'o_ltr', oRate: 'o_rate', '@oT': 'o_tot', '@tl': 'tot_ltr', '@tot': 'tot_amt', '@diff': 'diff', '@ok': 'chk', depot: 'depot', lorry: 'lorry' };
   const type = Object.fromEntries(P_IN.map(x => [x[0], x[2]]));
   const edP = canEdit();
-  const slHint = edP ? (lang === 'bn' ? 'SL-এ ক্লিক করে কপি করুন, তারপর অন্য SL-এ ক্লিক করলে একই তথ্য বসবে' : 'Click an SL number to copy row values, then click another SL to paste') : '';
+  const slHint = edP ? `${lang === 'bn' ? 'SL-এ ক্লিক করে কপি করুন বা ডাবল-ক্লিক করে সারি উপরে/নিচে নিন' : 'Click SL to copy values · Double-click SL to move row up/down'}` : '';
   v.innerHTML = monthBar(`<div><label>${t('default_depot')}</label><input id="depotDef" list="depots" value="${esc(S.depot || '')}" placeholder="Padma Oil" ${isAdmin() ? '' : 'disabled'}></div>
    <div class="fit">${exportBtns()} ${edP ? `<button class="btn pri" id="ba">＋ ${t('add_row')}</button>` : ''}</div>`) +
     `<datalist id="depots">${depots.map(d => `<option value="${esc(d)}">`).join('')}</datalist><p class="muted" style="margin:-4px 0 12px">${t('depot_hint')}${slHint ? ` · <span id="slStatus">${slHint}</span>` : ''}</p>
    <div class="tw"><table id="pt"><thead><tr><th>${esc(colLabel('p', 0, '#'))}</th>${colsOrder.map((k, idx) => `<th>${esc(colLabel('p', idx + 1, t(lbl[k])))}</th>`).join('')}<th></th></tr></thead><tbody>
-   ${MD.purchases.map((p, i) => `<tr class="${P_COPY_SRC === i ? 'sl-src-row' : ''}"><td class="${edP ? 'sl-btn' : ''}${P_COPY_SRC === i ? ' sl-src' : ''}" data-sl="${i}" title="${esc(slHint)}">${i + 1}</td>${colsOrder.map(k => k[0] === '@' ? `<td class="calc" data-pc="${k.slice(1)}${i}"></td>` : k === 'checkAmount' ? `<td><input type="text" inputmode="decimal" data-tk="1" data-i="${i}" data-k="${k}" value="${esc(tkVal(p[k]))}" ${dis()}></td>` : `<td><input class="${type[k] === 'text' ? 'w' : ''}" type="${type[k]}" ${type[k] === 'number' ? 'step="any"' : ''} data-i="${i}" data-k="${k}" value="${esc(p[k] ?? '')}" ${k === 'depot' ? 'list="depots"' : ''} ${dis()}></td>`).join('')}<td>${edP ? `<button class="btn sm danger" data-del="${i}">✕</button>` : ''}</td></tr>`).join('')}
+   ${MD.purchases.map((p, i) => `<tr data-rsl="${i}" class="${P_COPY_SRC === i ? 'sl-src-row' : ''}"><td class="${edP ? 'sl-btn' : ''}${P_COPY_SRC === i ? ' sl-src' : ''}" data-sl="${i}" title="${esc(slHint)}">${i + 1}</td>${colsOrder.map(k => k[0] === '@' ? `<td class="calc" data-pc="${k.slice(1)}${i}"></td>` : k === 'checkAmount' ? `<td><input type="text" inputmode="decimal" data-tk="1" data-i="${i}" data-k="${k}" value="${esc(tkVal(p[k]))}" ${dis()}></td>` : `<td><input class="${type[k] === 'text' ? 'w' : ''}" type="${type[k]}" ${type[k] === 'number' ? 'step="any"' : ''} data-i="${i}" data-k="${k}" value="${esc(p[k] ?? '')}" ${k === 'depot' ? 'list="depots"' : ''} ${dis()}></td>`).join('')}<td>${edP ? `<button class="btn sm danger" data-del="${i}">✕</button>` : ''}</td></tr>`).join('')}
    <tr class="tot"><td colspan="3">${t('total')}</td><td data-pt="checkAmount" class="n"></td><td></td><td data-pt="dLtr" class="n"></td><td></td><td data-pt="dT" class="n"></td><td data-pt="oLtr" class="n"></td><td></td><td data-pt="oT" class="n"></td><td data-pt="tl" class="n"></td><td data-pt="tot" class="n"></td><td data-pt="diff" class="n"></td><td></td><td></td><td data-pt="lorry" class="n"></td><td></td></tr></tbody></table></div>`;
   bindMonth(() => { P_COPY_SRC = null; pgPurchase(); }); pRefresh();
 
@@ -1280,40 +1464,52 @@ async function pgPurchase() {
   if (ptEl) {
     ptEl.addEventListener('focusin', handleAutoInc);
     ptEl.addEventListener('click', e => {
-      const slCell = e.target.closest('[data-sl]');
-      if (slCell && edP) {
-        const idx = +slCell.dataset.sl;
-        if (P_COPY_SRC === null) {
-          P_COPY_SRC = idx;
-          syncSlHighlight();
-          toast(lang === 'bn' ? `SL ${idx + 1} কপি হয়েছে — এবার লক্ষ্য SL-এ ক্লিক করুন` : `Copied SL ${idx + 1} — click target SL to paste`);
-        } else if (P_COPY_SRC === idx) {
-          P_COPY_SRC = null;
-          syncSlHighlight();
-          toast(lang === 'bn' ? 'কপি বাতিল করা হয়েছে' : 'Copy cancelled');
-        } else {
-          const srcIdx = P_COPY_SRC;
-          const src = MD.purchases[srcIdx], tgt = MD.purchases[idx];
-          if (src && tgt) {
-            ['checkAmount', 'dLtr', 'dRate', 'oLtr', 'oRate', 'lorry'].forEach(fk => {
-              tgt[fk] = src[fk] ?? '';
-            });
-            if (src.depot) tgt.depot = src.depot;
-            ['checkAmount', 'dLtr', 'dRate', 'oLtr', 'oRate', 'depot', 'lorry'].forEach(fk => {
-              const inp = ptEl.querySelector(`[data-i="${idx}"][data-k="${fk}"]`);
-              if (inp) inp.value = fk === 'checkAmount' ? tkVal(tgt[fk]) : (tgt[fk] ?? '');
-            });
-            pRefresh();
-            touch();
-            toast(lang === 'bn' ? `SL ${srcIdx + 1}-এর তথ্য SL ${idx + 1}-এ বসানো হয়েছে` : `Copied SL ${srcIdx + 1} values to SL ${idx + 1}`);
-          }
-          P_COPY_SRC = null;
-          syncSlHighlight();
-        }
-        return;
-      }
-      handleAutoInc(e);
+      if (!e.target.closest('[data-sl]')) handleAutoInc(e);
     });
+    if (edP) {
+      enableRowReorder(ptEl, {
+        rowSelector: 'tbody tr[data-rsl]',
+        slSelector: '[data-sl]',
+        isEditable: () => canEdit(),
+        onMove: (fromIdx, toIdx) => {
+          P_COPY_SRC = null;
+          const [moved] = MD.purchases.splice(fromIdx, 1);
+          MD.purchases.splice(toIdx, 0, moved);
+          touch();
+          pgPurchase();
+          toast(lang === 'bn' ? `SL ${fi(fromIdx + 1)} → SL ${fi(toIdx + 1)}-এ নেওয়া হয়েছে` : `Moved SL ${fromIdx + 1} → SL ${toIdx + 1}`);
+        },
+        onSingleClick: idx => {
+          if (P_COPY_SRC === null) {
+            P_COPY_SRC = idx;
+            syncSlHighlight();
+            toast(lang === 'bn' ? `SL ${idx + 1} কপি হয়েছে — এবার লক্ষ্য SL-এ ক্লিক করুন` : `Copied SL ${idx + 1} — click target SL to paste`);
+          } else if (P_COPY_SRC === idx) {
+            P_COPY_SRC = null;
+            syncSlHighlight();
+            toast(lang === 'bn' ? 'কপি বাতিল করা হয়েছে' : 'Copy cancelled');
+          } else {
+            const srcIdx = P_COPY_SRC;
+            const src = MD.purchases[srcIdx], tgt = MD.purchases[idx];
+            if (src && tgt) {
+              ['checkAmount', 'dLtr', 'dRate', 'oLtr', 'oRate', 'lorry'].forEach(fk => {
+                tgt[fk] = src[fk] ?? '';
+              });
+              if (src.depot) tgt.depot = src.depot;
+              ['checkAmount', 'dLtr', 'dRate', 'oLtr', 'oRate', 'depot', 'lorry'].forEach(fk => {
+                const inp = ptEl.querySelector(`[data-i="${idx}"][data-k="${fk}"]`);
+                if (inp) inp.value = fk === 'checkAmount' ? tkVal(tgt[fk]) : (tgt[fk] ?? '');
+              });
+              pRefresh();
+              touch();
+              toast(lang === 'bn' ? `SL ${srcIdx + 1}-এর তথ্য SL ${idx + 1}-এ বসানো হয়েছে` : `Copied SL ${srcIdx + 1} values to SL ${idx + 1}`);
+            }
+            P_COPY_SRC = null;
+            syncSlHighlight();
+          }
+        }
+      });
+    }
   }
 
   $('#pt').addEventListener('input', e => { const i = e.target.dataset.i; if (i === undefined) return; MD.purchases[i][e.target.dataset.k] = e.target.dataset.tk ? parseTk(e.target.value) : e.target.type === 'number' ? (e.target.value === '' ? '' : +e.target.value) : e.target.value; pRefresh(); touch(); });
@@ -1360,8 +1556,8 @@ async function pgAudit() {
   bindExportBtns('a');
 }
 
-/* ===== REPORTS (7 sheets + Custom POL Sheets) ===== */
-const RP = { mode: 'month', day: todayStr(), from: curYM() + '-01', to: todayStr(), tab: 'p', M: null };
+/* ===== REPORTS (8 sheets + Custom POL Sheets) ===== */
+const RP = { mode: 'month', day: todayStr(), from: curYM() + '-01', to: todayStr(), tab: 'p', spFilter: 'both', M: null };
 async function reportData() {
   if (RP.mode === 'month') { if (!MD || MDym !== YM) await loadMonth(YM); RP.M = MD; return { M: MD, period: YM }; }
   if (RP.mode === 'day') { if (!RP.day) throw new Error('Bad date'); RP.M = await periodM(RP.day, RP.day); return { M: RP.M, period: { from: RP.day, to: RP.day } }; }
@@ -1372,20 +1568,43 @@ const colLetter = x => { let s = ''; while (x > 0) { const m = (x - 1) % 26; s =
 function cellHtml(c, i, hi, k) {
   const num = typeof c === 'number';
   const cls = (num ? 'n ' : '') + (hi && hi.includes(i) ? 'hi' : '');
-  const isIdx = num && i === 0 && k !== 'g' && k !== 's' && k !== 'b';
+  const isIdx = num && i === 0 && k !== 'g' && k !== 's' && k !== 'b' && k !== 'sp';
   return `<td class="${cls}">${num ? (isIdx ? c : fm(c)) : esc(c)}</td>`;
 }
 function sheetTable(model, k, manual) {
-  const m = model[k], H = Calc.getHeads(k, S), ed = manual && canEdit() && RP.mode === 'month', edS = k === 's' && canEdit() && RP.mode === 'month', edG = k === 'g' && canEdit() && RP.mode === 'month';
+  const m = model[k], H = Calc.getHeads(k, S), ed = manual && canEdit() && RP.mode === 'month', edS = k === 's' && canEdit() && RP.mode === 'month', edG = k === 'g' && canEdit() && RP.mode === 'month', edP = k === 'p' && canEdit() && RP.mode === 'month', edSp = k === 'sp' && canEdit() && RP.mode === 'month';
   const clOv = (MD && MD.closingOverride) || {}, gsOv = (MD && MD.gpShortage) || {}, gc = (MD && MD.gpCustom) || {}, hasVal = v => v !== undefined && v !== null && v !== '';
-  const extraSpan = H.length + (manual ? 3 : 0);
   const fmtAcct = v => { const x = +v || 0; if (Math.abs(x) < 0.005) return '-'; return x < 0 ? `(${fm(Math.abs(x))})` : fm(x); };
 
-  const renderRow = (r, colsIdx = null) => {
+  if (k === 'sp') {
+    const flt = RP.spFilter || 'both';
+    const showFs = flt === 'both' || flt === 'fs';
+    const showMp = flt === 'both' || flt === 'mp';
+    const renderSpRows = (rows, showCogsIn) => rows.map(r => {
+      if (r.sec) return `<tr class="bs-sec"><th colspan="4" style="text-align:left;padding:7px 10px;font-size:13.5px">${esc(r.c[0])}</th></tr>`;
+      return `<tr class="${r.tot ? 'tot' : ''}">
+        <td>${esc(r.c[0])}</td>
+        <td class="n">${typeof r.c[1] === 'number' ? fm(r.c[1]) : esc(r.c[1] ?? '')}</td>
+        <td class="n">${typeof r.c[2] === 'number' ? fm(r.c[2]) : esc(r.c[2] ?? '')}</td>
+        ${showCogsIn && r.editCogs ? `<td class="${hasVal(MD.motorCogs) ? 'hi' : ''}"><input type="text" inputmode="decimal" data-tk="1" data-sp-mcogs="1" value="${hasVal(MD.motorCogs) ? esc(tkVal(MD.motorCogs)) : ''}" placeholder="0.00" style="text-align:right;font-weight:700" title="Motor Parts Cost of Goods Sold (COGS)"></td>` : `<td class="n">${typeof r.c[3] === 'number' ? fm(r.c[3]) : esc(r.c[3] ?? '')}</td>`}
+      </tr>`;
+    }).join('');
+    const spHead = `<thead><tr><th style="text-align:left">${esc(H[0])}</th><th>${esc(H[1])}</th><th>${esc(H[2])}</th><th>${esc(H[3])}</th></tr></thead>`;
+    const fsBox = showFs ? `<div class="sp-box card" style="padding:12px"><div class="tw" style="max-height:none"><table>${spHead}<tbody>${renderSpRows(m.fsRows, false)}</tbody></table></div></div>` : '';
+    const mpBox = showMp ? `<div class="sp-box card" style="padding:12px"><div class="tw" style="max-height:none"><table>${spHead}<tbody>${renderSpRows(m.mpRows, edSp)}</tbody></table></div></div>` : '';
+    const combBox = flt === 'both' ? `<div class="sp-box sp-box-sum card" style="padding:10px 12px"><div class="tw" style="max-height:none"><table><tbody>${renderSpRows(m.summaryRows, false)}</tbody></table></div></div>` : '';
+    return `<div class="sp-boxes">${fsBox}${mpBox}${combBox}</div>`;
+  }
+
+  const renderRow = (r, rIdx, colsIdx = null) => {
     const idxs = colsIdx || r.c.map((_, idx) => idx);
     if (r.gap) return `<tr class="gap-row"><td colspan="${idxs.length + (manual ? 3 : 0)}"></td></tr>`;
-    return `<tr class="${r.tot ? 'tot' : r.sec ? 'bs-sec' : ''}">${idxs.map(i => {
+    const rowAttr = edP ? ` data-rsl="${rIdx}"` : '';
+    return `<tr${rowAttr} class="${r.tot ? 'tot' : r.sec ? 'bs-sec' : ''}">${idxs.map(i => {
       const c = r.c[i];
+      if (edP && i === 0) {
+        return `<td class="sl-btn" data-sl="${rIdx}" title="${esc(t('sl_move_hint'))}">${c}</td>`;
+      }
       if (edS && i === 9 && (r.x === 5 || r.x === 6)) {
         const ck = r.x === 5 ? 'octane' : 'diesel', ov = hasVal(clOv[ck]);
         const curVal = ov ? clOv[ck] : Number(n(r.clFull !== undefined ? r.clFull : c).toFixed(2));
@@ -1401,20 +1620,28 @@ function sheetTable(model, k, manual) {
         const ov = hasVal(gc[meta.k]) || isLegacy;
         const rawVal = hasVal(gc[meta.k]) ? gc[meta.k] : (isLegacy ? gsOv[meta.legacyGs] : c);
         if (meta.tk) {
-          return `<td class="${ov ? 'hi' : ''}"><input type="text" inputmode="decimal" data-tk="1" data-gc="${meta.k}" ${meta.legacyGs ? `data-lgs="${meta.legacyGs}"` : ''} value="${ov ? esc(tkVal(rawVal)) : esc(tkVal(c))}" title="Auto: ${tkVal(meta.def)} (Clear to reset)"></td>`;
+          const dispVal = ov ? tkVal(rawVal) : (meta.blankDef && !hasVal(c) ? '' : tkVal(c));
+          return `<td class="${ov ? 'hi' : ''}"><input type="text" inputmode="decimal" data-tk="1" data-gc="${meta.k}" ${meta.legacyGs ? `data-lgs="${meta.legacyGs}"` : ''} value="${esc(dispVal)}" placeholder="${meta.blankDef ? '-' : ''}" title="${meta.blankDef ? 'Custom value (clear to reset)' : `Auto: ${tkVal(meta.def)} (Clear to reset)`}"></td>`;
         }
-        return `<td class="${ov ? 'hi' : ''}"><input type="number" step="any" data-gc="${meta.k}" ${meta.legacyGs ? `data-lgs="${meta.legacyGs}"` : ''} value="${esc(ov ? rawVal : Number(n(c).toFixed(2)))}" title="Auto: ${fm(meta.def)} (Clear to reset)"></td>`;
+        const dispNum = ov ? rawVal : (meta.blankDef && !hasVal(c) ? '' : Number(n(c).toFixed(2)));
+        return `<td class="${ov ? 'hi' : ''}"><input type="number" step="any" data-gc="${meta.k}" ${meta.legacyGs ? `data-lgs="${meta.legacyGs}"` : ''} value="${esc(dispNum)}" placeholder="${meta.blankDef ? '-' : ''}" title="${meta.blankDef ? 'Custom value (clear to reset)' : `Auto: ${fm(meta.def)} (Clear to reset)`}"></td>`;
       }
-      if (k === 'g' && r.x >= 20 && i !== 5 && typeof c === 'number') {
+      if (k === 'g' && r.acct && r.acct.includes(i)) {
+        if (c === '' || c === null || c === undefined) return `<td class="n">-</td>`;
         return `<td class="n">${fmtAcct(c)}</td>`;
+      }
+      if (k === 'g' && r.x >= 20 && i !== 2 && typeof c === 'number') {
+        return `<td class="n">${fmtAcct(c)}</td>`;
+      }
+      if (k === 'g' && r.x >= 20 && c === '') {
+        return `<td class="n">-</td>`;
       }
       return cellHtml(c, i, r.hi, k);
     }).join('')}${manual ? `<td><input type="checkbox" data-mk="man" data-md="${esc(r.c[1])}" ${((MD.sales[r.c[1]] || {}).man) ? 'checked' : ''} ${ed ? '' : 'disabled'}></td><td><input type="number" step="any" data-mk="mo" data-md="${esc(r.c[1])}" value="${esc((MD.sales[r.c[1]] || {}).mo ?? '')}" ${ed ? '' : 'disabled'}></td><td><input type="number" step="any" data-mk="md" data-md="${esc(r.c[1])}" value="${esc((MD.sales[r.c[1]] || {}).md ?? '')}" ${ed ? '' : 'disabled'}></td>` : ''}</tr>`;
   };
 
   const mainRows = k === 'g' ? m.rows.filter(r => r.x < 18) : m.rows;
-  const noteRows = k === 'g' ? m.rows.filter(r => r.x >= 19) : [];
-  const rows = mainRows.map(r => renderRow(r)).join('');
+  const rows = mainRows.map((r, rIdx) => renderRow(r, rIdx)).join('');
 
   const foot = (m.foot || []).map(r => `<tr class="tot">${r.c.map((c, i) => cellHtml(c, i, null, k)).join('')}${manual ? '<td></td><td></td><td></td>' : ''}</tr>`).join('');
   const subKeys = Calc.SUB_KEYS && Calc.SUB_KEYS[k];
@@ -1428,8 +1655,23 @@ function sheetTable(model, k, manual) {
     }
     return `<tr class="${rw.type === 'tot' ? 'tot' : ''}"><td>${esc(rw.label)}</td><td class="n">${fmtAcct(rw.val)}</td></tr>`;
   }).join('')}</tbody></table>`;
-  const noteHead = noteRows.filter(r => r.sec), noteBody = noteRows.filter(r => !r.sec);
-  const gpNoteHtml = noteRows.length ? `<div class="gp-note-wrap"><div style="font-weight:700;margin-bottom:4px;text-align:left">Note:</div><table class="gp-note-tbl">${noteHead.length ? `<thead>${noteHead.map(r => `<tr>${[0, 2, 3, 5].map(i => `<th style="text-align:center">${esc(r.c[i])}</th>`).join('')}</tr>`).join('')}</thead>` : ''}<tbody>${noteBody.map(r => renderRow(r, [0, 2, 3, 5])).join('')}</tbody></table></div>` : '';
+
+  let gpNoteHtml = '';
+  if (k === 'g' && m.noteBoxes) {
+    const { box1, box2 } = m.noteBoxes;
+    gpNoteHtml = `<div class="gp-note-wrap">
+      <div class="gp-note-title">Note:</div>
+      <table class="gp-note-tbl">
+        <thead><tr>${box1.head.map(h => `<th style="text-align:center">${esc(h)}</th>`).join('')}</tr></thead>
+        <tbody>${box1.rows.map((r, ri) => renderRow(r, ri)).join('')}</tbody>
+      </table>
+      <div class="gp-note-gap"></div>
+      <table class="gp-note-tbl">
+        <thead><tr>${box2.head.map(h => `<th style="text-align:center">${esc(h)}</th>`).join('')}</tr></thead>
+        <tbody>${box2.rows.map((r, ri) => renderRow(r, ri)).join('')}</tbody>
+      </table>
+    </div>`;
+  }
   const extra = (m.extraBoxes ? `<div class="stock-extra-grid">${renderBox(m.extraBoxes.diesel)}${renderBox(m.extraBoxes.octane)}</div>`
     : (m.extra ? `<table style="margin-top:14px;max-width:620px"><thead><tr><th>${t('shortage')}</th><th>OCTANE</th><th>DIESEL</th></tr></thead><tbody>${m.extra.map((r, i) => `<tr class="${i === 4 ? 'tot' : ''}"><td>${esc(r[0])}</td><td class="n">${fm(r[1])}</td><td class="n">${fm(r[2])}</td></tr>`).join('')}</tbody></table>` : '')) + gpNoteHtml;
 
@@ -1461,6 +1703,11 @@ async function pgReports() {
 
   const M = d.M, model = Calc.sheetsModel(M, d.period), edit = RP.mode === 'month' && canEdit(), r = M.rates, op = M.opening, og = M.onGround, pa = M.prevAdj;
   const fld = (lab, val, path, tk) => `<div><label>${t(lab)}</label><input ${tk ? 'type="text" inputmode="decimal" data-tk="1"' : 'type="number" step="any"'} data-path="${path}" value="${esc(tk ? tkVal(val) : (val ?? ''))}" ${edit ? '' : 'disabled'}></div>`;
+  const spBar = RP.tab === 'sp' ? `<div class="card mt" style="padding:10px 14px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px">
+    <b>${esc(Calc.getTitle('sp', S, lang))}</b>
+    <div class="seg seg-sm">${[['both', 'sp_both'], ['fs', 'sp_fs'], ['mp', 'sp_mp']].map(([fk, flb]) => `<button type="button" data-spf="${fk}" class="${RP.spFilter === fk ? 'on' : ''}">${esc(t(flb))}</button>`).join('')}</div>
+  </div>` : '';
+
   v.innerHTML = `<div class="card"><div class="row"><div class="fit"><div class="seg"><button data-rm="day" class="${RP.mode === 'day' ? 'on' : ''}">${t('daily_mode')}</button><button data-rm="month" class="${RP.mode === 'month' ? 'on' : ''}">${t('single_month')}</button><button data-rm="range" class="${RP.mode === 'range' ? 'on' : ''}">${t('custom_range')}</button></div></div>
    ${RP.mode === 'day' ? `<div class="fit"><input type="date" id="rd" value="${RP.day}"></div>` : RP.mode === 'month' ? `<div class="fit"><input type="month" id="ym" value="${YM}"></div>` : `<div class="fit"><input type="date" id="rf" value="${RP.from}"></div><div class="fit"><input type="date" id="rt" value="${RP.to}"></div><div class="fit"><button class="btn" id="rl">${t('load')}</button></div>`}
    <div class="fit">${exportBtns()}</div><div class="fit muted" id="saveState" style="margin-left:auto;min-width:140px;text-align:right;white-space:nowrap;font-size:12px;padding-bottom:6px">${edit ? '' : (RP.mode !== 'month' ? t('range_ro') : t('view_only'))}</div></div>
@@ -1469,12 +1716,15 @@ async function pgReports() {
    ${fld('open_oct', op.octane.ltr, 'opening.octane.ltr')}${fld('open_oct_r', op.octane.rate, 'opening.octane.rate')}${fld('open_dsl', op.diesel.ltr, 'opening.diesel.ltr')}${fld('open_dsl_r', op.diesel.rate, 'opening.diesel.rate')}
    ${fld('po_charge', M.poCharge, 'poCharge', 1)}${fld('motor_cogs', M.motorCogs, 'motorCogs', 1)}${fld('ground_oct', og.octane, 'onGround.octane')}${fld('ground_dsl', og.diesel, 'onGround.diesel')}${fld('prev_oct', pa.octane, 'prevAdj.octane')}${fld('prev_dsl', pa.diesel, 'prevAdj.diesel')}</div></details></div>
    <div class="tabs mt">${Calc.ORDER.map(k => `<button data-tab="${k}" class="${RP.tab === k ? 'on' : ''}">${esc(Calc.getTitle(k, S, lang))}</button>`).join('')}${customSheets.map(cs => `<button data-tab="custom_${esc(cs.id)}" class="${RP.tab === 'custom_' + cs.id ? 'on' : ''}">${esc(lang === 'bn' && cs.nameBn ? cs.nameBn : cs.name)}</button>`).join('')}</div>
+   ${spBar}
    ${RP.tab === 'm' ? `<p class="muted" style="margin-top:0">${t('manual_hint')}</p>` : ''}
+   ${RP.tab === 'p' && edit ? `<p class="muted" style="margin-top:0;font-size:12px">${t('sl_move_hint')}</p>` : ''}
    ${RP.tab === 'g' && edit ? `<p class="muted" style="margin-top:0;font-size:12px">${lang === 'bn' ? 'যেকোনো হালকা বক্সে কাস্টম মান লিখতে পারেন (খালি রাখলে অটো সূত্রে ফিরে যাবে)।' : 'Click any editable cell to enter custom values; clear a cell to revert to the automatic formula.'}</p>` : ''}
-   <div id="sh">${activeCs ? '' : sheetTable(model, RP.tab, RP.tab === 'm')}</div>`;
+   <div id="sh" class="mt">${activeCs ? '' : sheetTable(model, RP.tab, RP.tab === 'm')}</div>`;
 
   $$('[data-rm]').forEach(b => b.onclick = () => { RP.mode = b.dataset.rm; pgReports(); });
   $$('[data-tab]').forEach(b => b.onclick = () => { RP.tab = b.dataset.tab; pgReports(); });
+  $$('[data-spf]').forEach(b => b.onclick = () => { RP.spFilter = b.dataset.spf; pgReports(); });
   const rd = $('#rd'); if (rd) rd.onchange = e => { if (e.target.value) { RP.day = e.target.value; pgReports(); } };
   const ym = $('#ym'); if (ym) ym.onchange = async e => { if (e.target.value) { await loadMonth(e.target.value); pgReports(); } };
   const rf = $('#rf'); if (rf) { rf.onchange = () => RP.from = rf.value; $('#rt').onchange = e => RP.to = e.target.value; $('#rl').onclick = pgReports; }
@@ -1493,6 +1743,15 @@ async function pgReports() {
     });
     $$('[data-mc]', $('#sh')).forEach(i => {
       i.oninput = () => { MD.motorClosing = parseTk(i.value); touch(); };
+      i.onchange = () => drawSh();
+    });
+    $$('[data-sp-mcogs]', $('#sh')).forEach(i => {
+      i.oninput = () => {
+        MD.motorCogs = parseTk(i.value) || 0;
+        const topMc = $('[data-path="motorCogs"]');
+        if (topMc) topMc.value = i.value;
+        touch();
+      };
       i.onchange = () => drawSh();
     });
     $$('[data-og]', $('#sh')).forEach(i => {
@@ -1530,6 +1789,23 @@ async function pgReports() {
       };
       i.onchange = () => drawSh();
     });
+    if (RP.tab === 'p' && edit) {
+      const pTbl = $('#sh table');
+      if (pTbl) {
+        enableRowReorder(pTbl, {
+          rowSelector: 'tbody tr[data-rsl]',
+          slSelector: '[data-sl]',
+          isEditable: () => RP.tab === 'p' && RP.mode === 'month' && canEdit(),
+          onMove: (fromIdx, toIdx) => {
+            const [moved] = MD.purchases.splice(fromIdx, 1);
+            MD.purchases.splice(toIdx, 0, moved);
+            touch();
+            drawSh();
+            toast(lang === 'bn' ? `SL ${fi(fromIdx + 1)} → SL ${fi(toIdx + 1)}-এ নেওয়া হয়েছে` : `Moved SL ${fromIdx + 1} → SL ${toIdx + 1}`);
+          }
+        });
+      }
+    }
   };
   const drawSh = () => {
     const sh = $('#sh');
@@ -1611,12 +1887,31 @@ function directPrint(k, fromReports) {
     sheetName = Calc.getTitle(k, S, lang);
     sheetHtml = buildSheetExportHtml(model, k, pl);
   }
-  const orient = (k === 'b' || k === 'm' || (String(k).startsWith('custom_') && csColsLen <= 6)) ? 'portrait' : 'landscape';
+  const orient = (k === 'b' || k === 'm' || k === 'sp' || (String(k).startsWith('custom_') && csColsLen <= 6)) ? 'portrait' : 'landscape';
   openSheetPrint(sheetHtml, orient, `${S.company || 'CSD'} - ${sheetName} - ${pl}`);
 }
-function buildSheetExportHtml(model, k, pl) {
+function buildSheetExportHtml(model, k, pl, spFilterOverride) {
   const m = model[k], H = Calc.getHeads(k, S), sk = Calc.SUB_KEYS && Calc.SUB_KEYS[k], sheetTitle = Calc.getTitle(k, S, lang);
   const keepCols = k === 'p' ? H.map((_, idx) => idx).filter(idx => idx < 14) : null;
+  const fmtAcct = v => { const x = +v || 0; if (Math.abs(x) < 0.005) return '-'; return x < 0 ? `(${fm(Math.abs(x))})` : fm(x); };
+
+  if (k === 'sp') {
+    const flt = spFilterOverride || RP.spFilter || 'both';
+    const showFs = flt === 'both' || flt === 'fs';
+    const showMp = flt === 'both' || flt === 'mp';
+    const spHead = `<thead><tr><th style="text-align:left">${esc(H[0])}</th><th>${esc(H[1])}</th><th>${esc(H[2])}</th><th>${esc(H[3])}</th></tr></thead>`;
+    const spRowsHtml = rows => rows.map(r => {
+      if (r.sec) return `<tr class="bs-sec"><th colspan="4" style="text-align:left">${esc(r.c[0])}</th></tr>`;
+      return `<tr class="${r.tot ? 'tot' : ''}"><td>${esc(r.c[0])}</td><td style="text-align:right">${typeof r.c[1] === 'number' ? fm(r.c[1]) : esc(r.c[1] ?? '')}</td><td style="text-align:right">${typeof r.c[2] === 'number' ? fm(r.c[2]) : esc(r.c[2] ?? '')}</td><td style="text-align:right">${typeof r.c[3] === 'number' ? fm(r.c[3]) : esc(r.c[3] ?? '')}</td></tr>`;
+    }).join('');
+    const fsTbl = showFs ? `<table style="margin-bottom:8px">${spHead}<tbody>${spRowsHtml(m.fsRows)}</tbody></table>` : '';
+    const mpTbl = showMp ? `<table style="margin-bottom:8px">${spHead}<tbody>${spRowsHtml(m.mpRows)}</tbody></table>` : '';
+    const sumTbl = flt === 'both' ? `<table><tbody>${spRowsHtml(m.summaryRows)}</tbody></table>` : '';
+    const fltTag = flt === 'fs' ? ` (${t('sp_fs')})` : flt === 'mp' ? ` (${t('sp_mp')})` : '';
+    return `<section class="ps"><div class="ph1">${S.logo ? `<img class="p-logo" src="${esc(S.logo)}">` : ''}<div><b class="p-comp" style="font-size:16px">${esc(S.company)}</b><div><small class="p-addr">${esc(S.address || '')}</small></div></div></div><h2 class="p-title">${esc(sheetTitle)}${esc(fltTag)} — ${esc(pl)}</h2>
+    ${fsTbl}${mpTbl}${sumTbl}</section>`;
+  }
+
   const tr = (r, tag = 'td', colsIdx = null) => {
     const idxs = colsIdx || (r.c || r).map((_, idx) => idx);
     if (r.gap) return `<tr class="gap-row"><td colspan="${idxs.length}">&nbsp;</td></tr>`;
@@ -1627,17 +1922,24 @@ function buildSheetExportHtml(model, k, pl) {
     }).join('')}</tr>`;
   };
   const mainRows = k === 'g' ? m.rows.filter(r => r.x < 18) : m.rows;
-  const noteRows = k === 'g' ? m.rows.filter(r => r.x >= 19) : [];
   const subRow = sk ? `<tr class="sub-k">${(keepCols || sk.map((_, idx) => idx)).map(i => `<th>${esc(sk[i])}</th>`).join('')}</tr>` : '';
-  const fmtAcct = v => { const x = +v || 0; if (Math.abs(x) < 0.005) return '-'; return x < 0 ? `(${fm(Math.abs(x))})` : fm(x); };
   const boxHtml = box => `<table class="stock-extra-tbl" style="width:auto;min-width:250px;border:1.5px solid #000"><thead><tr><th>${esc(box.title)}</th><th>${esc(box.unit || 'Tk.')}</th></tr></thead><tbody>${box.rows.map(rw => `<tr class="${rw.type === 'tot' ? 'tot' : ''}"><td>${esc(rw.label)}</td><td style="text-align:right;font-weight:600">${fmtAcct(rw.val)}</td></tr>`).join('')}</tbody></table>`;
-  const noteHead = noteRows.filter(r => r.sec), noteBody = noteRows.filter(r => !r.sec);
-  const trNote = r => {
-    if (r.gap) return `<tr class="gap-row"><td colspan="4">&nbsp;</td></tr>`;
-    const arr = r.c || r;
-    return `<tr class="${r.tot ? 'tot' : r.sec ? 'bs-sec' : ''}">${[0, 2, 3, 5].map(i => { const v = arr[i]; return `<td style="${typeof v === 'number' ? 'text-align:right' : ''}">${typeof v === 'number' ? (i === 5 ? fm(v) : fmtAcct(v)) : esc(v)}</td>`; }).join('')}</tr>`;
-  };
-  const gpNoteHtml = noteRows.length ? `<div class="gp-note-wrap" style="margin-top:12px"><div style="font-weight:700;margin-bottom:4px;text-align:left">Note:</div><table class="gp-note-tbl" style="width:50%;margin:0">${noteHead.length ? `<thead>${noteHead.map(r => `<tr>${[0, 2, 3, 5].map(i => `<th style="text-align:center">${esc(r.c[i])}</th>`).join('')}</tr>`).join('')}</thead>` : ''}<tbody>${noteBody.map(trNote).join('')}</tbody></table></div>` : '';
+  const trNoteBoxRow = r => `<tr class="${r.tot ? 'tot' : r.sec ? 'bs-sec' : ''}">${r.c.map((v, i) => {
+    if (i === 0) return `<td>${esc(v)}</td>`;
+    if (v === '' || v === null || v === undefined) return `<td style="text-align:right">-</td>`;
+    const isAcct = (r.acct && r.acct.includes(i)) || i !== 2;
+    return `<td style="text-align:right">${typeof v === 'number' ? (isAcct ? fmtAcct(v) : fm(v)) : esc(v)}</td>`;
+  }).join('')}</tr>`;
+  let gpNoteHtml = '';
+  if (k === 'g' && m.noteBoxes) {
+    const { box1, box2 } = m.noteBoxes;
+    gpNoteHtml = `<div class="gp-note-wrap" style="margin-top:10px">
+      <div style="font-weight:700;margin-bottom:4px;text-align:left;text-decoration:underline">Note:</div>
+      <table class="gp-note-tbl" style="width:54%;margin:0"><thead><tr>${box1.head.map(h => `<th style="text-align:center">${esc(h)}</th>`).join('')}</tr></thead><tbody>${box1.rows.map(trNoteBoxRow).join('')}</tbody></table>
+      <div class="gp-note-gap" style="height:10px"></div>
+      <table class="gp-note-tbl" style="width:54%;margin:0"><thead><tr>${box2.head.map(h => `<th style="text-align:center">${esc(h)}</th>`).join('')}</tr></thead><tbody>${box2.rows.map(trNoteBoxRow).join('')}</tbody></table>
+    </div>`;
+  }
   const extraHtml = (m.extraBoxes ? `<div class="stock-extra-grid" style="display:flex;gap:28px;justify-content:center;margin-top:12px">${boxHtml(m.extraBoxes.diesel)}${boxHtml(m.extraBoxes.octane)}</div>`
     : (m.extra ? `<table style="margin-top:10px;width:auto"><tbody>${m.extra.map(r => `<tr><td>${esc(r[0])}</td><td style="text-align:right">${fm(r[1])}</td><td style="text-align:right">${fm(r[2])}</td></tr>`).join('')}</tbody></table>` : '')) + gpNoteHtml;
   return `<section class="ps"><div class="ph1">${S.logo ? `<img class="p-logo" src="${esc(S.logo)}">` : ''}<div><b class="p-comp" style="font-size:16px">${esc(S.company)}</b><div><small class="p-addr">${esc(S.address || '')}</small></div></div></div><h2 class="p-title">${esc(sheetTitle)} — ${esc(pl)}</h2>
@@ -1657,12 +1959,12 @@ async function directExport(k, action, fromReports) {
     if (action === 'pdf') {
       const clientPdf = async () => {
         const inner = isCust ? (cs ? buildCustomSheetExportHtml(cs, M, pl) : '') : buildSheetExportHtml(Calc.sheetsModel(M, period), k, pl);
-        const orient = (k === 'b' || k === 'm' || (isCust && cs && (cs.columns || []).length <= 6)) ? 'portrait' : 'landscape';
+        const orient = (k === 'b' || k === 'm' || k === 'sp' || (isCust && cs && (cs.columns || []).length <= 6)) ? 'portrait' : 'landscape';
         return downloadHtmlAsPdf(inner, `${sheetName} - ${pl}.pdf`, orient);
       };
       // jsPDF on the server has no Bangla glyphs, so Bangla mode always uses the browser engine.
       if (lang === 'bn') { if (await clientPdf()) return; }
-      const body = { sheet: k, M };
+      const body = { sheet: k, M, spFilter: RP.spFilter || 'both' };
       if (typeof period === 'string') body.ym = period; else { body.from = period.from; body.to = period.to; }
       toast('PDF...');
       try {
@@ -1677,14 +1979,14 @@ async function directExport(k, action, fromReports) {
     }
     if (action === 'word') {
       const innerHtml = isCust ? (cs ? buildCustomSheetExportHtml(cs, M, pl) : '') : buildSheetExportHtml(Calc.sheetsModel(M, period), k, pl);
-      const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><style>@page WordSection1{size:297mm 210mm;mso-page-orientation:landscape;margin:10mm}div.WordSection1{page:WordSection1}table{font-size:9pt}body{font-family:Arial,sans-serif;font-size:12px}h1,h2,p{text-align:center;margin:2px 0}table{width:100%;border-collapse:collapse;margin-top:10px}th,td{border:1px solid #444;padding:4px 6px}th{background:#e8eefc;text-align:center}tr.tot td{font-weight:bold;background:#f1f5f9}tr.bs-sec td{font-weight:bold;background:#e6f4f1}tr.gap-row td{height:12px;border:none;background:transparent}.gp-note-tbl{width:50%;margin:0}</style></head><body><div class="WordSection1"><h1>${esc(S.company)}</h1><p>${esc(S.address || '')}</p><h2>${esc(sheetName)} — ${esc(pl)}</h2>${innerHtml.replace(/<section class="ps">[\s\S]*?<\/h2>/, '').replace(/<\/section>$/, '')}</div></body></html>`;
+      const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><style>@page WordSection1{size:297mm 210mm;mso-page-orientation:landscape;margin:10mm}div.WordSection1{page:WordSection1}table{font-size:9pt}body{font-family:Arial,sans-serif;font-size:12px}h1,h2,p{text-align:center;margin:2px 0}table{width:100%;border-collapse:collapse;margin-top:10px}th,td{border:1px solid #444;padding:4px 6px}th{background:#e8eefc;text-align:center}tr.tot td{font-weight:bold;background:#f1f5f9}tr.bs-sec td,tr.bs-sec th{font-weight:bold;background:#e6f4f1}tr.gap-row td{height:12px;border:none;background:transparent}.gp-note-tbl{width:54%;margin:0}</style></head><body><div class="WordSection1"><h1>${esc(S.company)}</h1><p>${esc(S.address || '')}</p><h2>${esc(sheetName)} — ${esc(pl)}</h2>${innerHtml.replace(/<section class="ps">[\s\S]*?<\/h2>/, '').replace(/<\/section>$/, '')}</div></body></html>`;
       triggerBlobDownload(new Blob(['\ufeff' + html], { type: 'application/msword' }), `${sheetName} - ${pl}.doc`);
       return;
     }
     if (action === 'excel') {
       const ed = S.exportDefaults || {}, hc = {};
       if (k === 'p') { hc.p = []; if (ed.hideDepot) hc.p.push(16); if (ed.hideLorry) hc.p.push(17); }
-      const body = { sheets: [k], hideCols: hc, hideRows: {}, M };
+      const body = { sheets: [k], hideCols: hc, hideRows: {}, M, spFilter: RP.spFilter || 'both' };
       if (typeof period === 'string') body.ym = period; else { body.from = period.from; body.to = period.to; }
       toast(t('downloading'));
       const r = await fetch('/api/export', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + getToken() }, body: JSON.stringify(body) });
@@ -1714,7 +2016,7 @@ function buildExportModal(sheets, action) {
    <b>${t('columns')}</b> <button class="btn sm" data-ca="${k}">${t('all')}</button> <button class="btn sm" data-cn="${k}">${t('clear')}</button>
    <div class="cols">${Calc.getHeads(k, S).map((h, i) => `<label class="chk"><input type="checkbox" data-c="${k}:${i}" ${st[k].hc.has(i) ? '' : 'checked'}><span>${esc(h)}</span></label>`).join('')}</div>
    <b>${t('rows')}</b> <button class="btn sm" data-ra="${k}">${t('all')}</button> <button class="btn sm" data-rn="${k}">${t('clear')}</button>
-   <div class="cols">${model[k].rows.map(r => `<label class="chk"><input type="checkbox" data-r="${k}:${r.x}" ${st[k].hr.has(r.x) ? '' : 'checked'}><span>${esc(k === 'p' ? '#' + r.c[0] + ' ' + String(r.c[1]).slice(5) : (k === 'g' || k === 's') ? (r.c[0] || r.c[1] || 'row ' + r.x) : String(r.c[1]).slice(5))}</span></label>`).join('')}</div></details>`).join('')}</div>
+   <div class="cols">${model[k].rows.map(r => `<label class="chk"><input type="checkbox" data-r="${k}:${r.x}" ${st[k].hr.has(r.x) ? '' : 'checked'}><span>${esc(k === 'p' ? '#' + r.c[0] + ' ' + String(r.c[1]).slice(5) : (k === 'g' || k === 's' || k === 'sp') ? (r.c[0] || r.c[1] || 'row ' + r.x) : String(r.c[1]).slice(5))}</span></label>`).join('')}</div></details>`).join('')}</div>
   <div class="row mt"><span class="muted">${action === 'excel' ? t('excel_note') : ''}</span><div class="fit"><button class="btn" id="xcl">${t('cancel')}</button> <button class="btn pri" id="xgo">${action === 'excel' ? '⬇ ' + t('do_excel') : '🖨 ' + t('do_print')}</button></div></div>`;
   const m = modal(body(), true), sync = () => {
     $$('[data-s]', m).forEach(i => st[i.dataset.s].on = i.checked);
@@ -1732,7 +2034,7 @@ function buildExportModal(sheets, action) {
       if ($('#xr') && $('#xr').checked) api('settings', { method: 'PUT', body: { exportDefaults: { hideDepot: st.p.hc.has(15), hideLorry: st.p.hc.has(16) } } }).then(s => S = { ...S, ...s }).catch(() => { });
       if (action === 'print') return doPrint(keys, st);
       const hc = {}, hr = {}; keys.forEach(k => { hc[k] = [...st[k].hc].map(i => i + 1); hr[k] = [...st[k].hr]; });
-      const body = { sheets: keys, hideCols: hc, hideRows: hr, M: EXC.M }; if (typeof EXC.period === 'string') body.ym = EXC.period; else { body.from = EXC.period.from; body.to = EXC.period.to; }
+      const body = { sheets: keys, hideCols: hc, hideRows: hr, M: EXC.M, spFilter: RP.spFilter || 'both' }; if (typeof EXC.period === 'string') body.ym = EXC.period; else { body.from = EXC.period.from; body.to = EXC.period.to; }
       try {
         toast(t('downloading')); const r = await fetch('/api/export', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + getToken() }, body: JSON.stringify(body) });
         if (!r.ok) throw new Error((await r.json()).error || 'Export failed'); triggerBlobDownload(await r.blob(), 'CSD-Audit.xlsx'); closeModal();
@@ -1743,14 +2045,26 @@ function buildExportModal(sheets, action) {
 function doPrint(keys, st) {
   const model = EXC.model, pl = periodLabel(EXC.period);
   const html = keys.map(k => {
+    if (k === 'sp') return buildSheetExportHtml(model, 'sp', pl, RP.spFilter || 'both');
     const H = Calc.getHeads(k, S), keep = H.map((_, i) => i).filter(i => !st[k].hc.has(i)), m = model[k];
-    const tr = (c, tag = 'td', idxs = keep) => `<tr>${idxs.map(i => { const v = c[i]; return tag === 'th' ? `<th>${esc(v)}</th>` : `<td style="${typeof v === 'number' ? 'text-align:right' : ''}">${typeof v === 'number' ? (i === 0 && k !== 'g' && k !== 's' ? v : fm(v)) : esc(v)}</td>`; }).join('')}</tr>`;
+    const tr = (c, tag = 'td', idxs = keep) => `<tr>${idxs.map(i => { const v = c[i]; return tag === 'th' ? `<th>${esc(v)}</th>` : `<td style="${typeof v === 'number' ? 'text-align:right' : ''}">${typeof v === 'number' ? (i === 0 && k !== 'g' && k !== 's' && k !== 'b' ? v : fm(v)) : esc(v)}</td>`; }).join('')}</tr>`;
     const fmtAcct = v => { const x = +v || 0; if (Math.abs(x) < 0.005) return '-'; return x < 0 ? `(${fm(Math.abs(x))})` : fm(x); };
     const boxHtml = box => `<table class="stock-extra-tbl" style="width:auto;min-width:250px;border:1.5px solid #000"><thead><tr><th>${esc(box.title)}</th><th>${esc(box.unit || 'Tk.')}</th></tr></thead><tbody>${box.rows.map(rw => `<tr class="${rw.type === 'tot' ? 'tot' : ''}"><td>${esc(rw.label)}</td><td style="text-align:right;font-weight:600">${fmtAcct(rw.val)}</td></tr>`).join('')}</tbody></table>`;
     const mainRows = (k === 'g' ? m.rows.filter(r => r.x < 18) : m.rows).filter(r => !st[k].hr.has(r.x));
-    const noteRows = k === 'g' ? m.rows.filter(r => r.x >= 19 && !st[k].hr.has(r.x)) : [];
-    const noteHead = noteRows.filter(r => r.sec), noteBody = noteRows.filter(r => !r.sec);
-    const gpNoteHtml = noteRows.length ? `<div class="gp-note-wrap" style="margin-top:12px"><div style="font-weight:700;margin-bottom:4px;text-align:left">Note:</div><table class="gp-note-tbl" style="width:50%;margin:0">${noteHead.length ? `<thead>${noteHead.map(r => `<tr>${[0, 2, 3, 5].map(i => `<th style="text-align:center">${esc(r.c[i])}</th>`).join('')}</tr>`).join('')}</thead>` : ''}<tbody>${noteBody.map(r => r.gap ? `<tr class="gap-row"><td colspan="4">&nbsp;</td></tr>` : `<tr class="${r.tot ? 'tot' : r.sec ? 'bs-sec' : ''}">${[0, 2, 3, 5].map(i => { const v = r.c[i]; return `<td style="${typeof v === 'number' ? 'text-align:right' : ''}">${typeof v === 'number' ? (i === 5 ? fm(v) : fmtAcct(v)) : esc(v)}</td>`; }).join('')}</tr>`).join('')}</tbody></table></div>` : '';
+    const trNoteBoxRow = r => `<tr class="${r.tot ? 'tot' : r.sec ? 'bs-sec' : ''}">${r.c.map((v, i) => {
+      if (i === 0) return `<td>${esc(v)}</td>`;
+      if (v === '' || v === null || v === undefined) return `<td style="text-align:right">-</td>`;
+      const isAcct = (r.acct && r.acct.includes(i)) || i !== 2;
+      return `<td style="text-align:right">${typeof v === 'number' ? (isAcct ? fmtAcct(v) : fm(v)) : esc(v)}</td>`;
+    }).join('')}</tr>`;
+    let gpNoteHtml = '';
+    if (k === 'g' && m.noteBoxes) {
+      const { box1, box2 } = m.noteBoxes;
+      gpNoteHtml = `<div class="gp-note-wrap" style="margin-top:10px"><div style="font-weight:700;margin-bottom:4px;text-align:left;text-decoration:underline">Note:</div>
+      <table class="gp-note-tbl" style="width:54%;margin:0"><thead><tr>${box1.head.map(h => `<th style="text-align:center">${esc(h)}</th>`).join('')}</tr></thead><tbody>${box1.rows.map(trNoteBoxRow).join('')}</tbody></table>
+      <div class="gp-note-gap" style="height:10px"></div>
+      <table class="gp-note-tbl" style="width:54%;margin:0"><thead><tr>${box2.head.map(h => `<th style="text-align:center">${esc(h)}</th>`).join('')}</tr></thead><tbody>${box2.rows.map(trNoteBoxRow).join('')}</tbody></table></div>`;
+    }
     const extraHtml = (m.extraBoxes ? `<div class="stock-extra-grid" style="display:flex;gap:28px;justify-content:center;margin-top:12px">${boxHtml(m.extraBoxes.diesel)}${boxHtml(m.extraBoxes.octane)}</div>`
       : (m.extra ? `<table style="margin-top:10px;width:auto"><tbody>${m.extra.map(r => `<tr><td>${r[0]}</td><td style="text-align:right">${fm(r[1])}</td><td style="text-align:right">${fm(r[2])}</td></tr>`).join('')}</tbody></table>` : '')) + gpNoteHtml;
     return `<section class="ps"><div class="ph1">${S.logo ? `<img class="p-logo" src="${esc(S.logo)}">` : ''}<div><b class="p-comp" style="font-size:16px">${esc(S.company)}</b><div><small class="p-addr">${esc(S.address || '')}</small></div></div></div><h2 class="p-title">${esc(Calc.getTitle(k, S, lang))} — ${esc(pl)}</h2>
@@ -2034,7 +2348,7 @@ async function renderStaffTab(sb) {
   const list = STAFF.map((x, idx) => ({ ...x, _idx: idx })).filter(x => (!SR || x.designation === SR) && (!SQ || JSON.stringify(x).toLowerCase().includes(SQ.toLowerCase())));
   sb.innerHTML = `<div class="row" style="margin-bottom:14px"><div><input id="sq" placeholder="${t('search_ph')}" value="${esc(SQ)}"></div><div><select id="sr"><option value="">${t('all_roles')}</option>${roles.map(r => `<option ${r === SR ? 'selected' : ''}>${esc(r)}</option>`).join('')}</select></div>
   ${isAdmin() ? `<div class="fit"><button class="btn pri" id="sa">＋ ${t('staff_add')}</button></div>` : ''}</div>
-  <div class="tw"><table><thead><tr>
+  <div class="tw"><table id="stTbl"><thead><tr>
     <th>${t('serial')}</th>
     <th>${t('staff_code')}</th>
     <th>${t('photo')}</th>
@@ -2045,8 +2359,8 @@ async function renderStaffTab(sb) {
     <th>${t('more_info')}</th>
     ${isAdmin() ? `<th>${t('actions')}</th>` : ''}
   </tr></thead><tbody>
-  ${list.map(x => `<tr>
-    <td><b>${x.order || (x._idx + 1)}</b> ${isAdmin() && filtered ? `<button class="btn sm" data-up="${x._idx}" ${x._idx === 0 ? 'disabled' : ''}>▲</button> <button class="btn sm" data-dn="${x._idx}" ${x._idx === STAFF.length - 1 ? 'disabled' : ''}>▼</button>` : ''}</td>
+  ${list.map(x => `<tr ${isAdmin() && filtered ? `data-rsl="${x._idx}"` : ''}>
+    <td ${isAdmin() && filtered ? `class="sl-btn" data-sl="${x._idx}" title="${esc(t('sl_move_hint'))}"` : ''}><b>${x.order || (x._idx + 1)}</b> ${isAdmin() && filtered ? `<button class="btn sm" data-up="${x._idx}" ${x._idx === 0 ? 'disabled' : ''}>▲</button> <button class="btn sm" data-dn="${x._idx}" ${x._idx === STAFF.length - 1 ? 'disabled' : ''}>▼</button>` : ''}</td>
     <td><b class="pill" style="background:var(--hov);color:var(--pri);font-weight:700">${esc(x.code || ('CSD-FS-A' + (x.order || (x._idx + 1))))}</b></td>
     <td>${x.photo ? `<img class="ph" src="${esc(x.photo)}">` : `<div class="ph">${initials(x.name)}</div>`}</td>
     <td><b>${esc(x.name)}</b><br><small class="muted">${esc(x.email || '')}</small></td>
@@ -2060,6 +2374,21 @@ async function renderStaffTab(sb) {
   $$('[data-dn]').forEach(b => b.onclick = () => moveStaff(+b.dataset.dn, 1));
   $$('[data-e]').forEach(b => b.onclick = () => staffForm(STAFF.find(x => x.id === b.dataset.e)));
   $$('[data-d]').forEach(b => b.onclick = async () => { if (await uiConfirm(t('confirm_del'))) { await api('staff/' + b.dataset.d, { method: 'DELETE' }); pgStaff(); } });
+  const stTbl = $('#stTbl', sb);
+  if (stTbl && isAdmin() && filtered && typeof enableRowReorder === 'function') {
+    enableRowReorder(stTbl, {
+      rowSelector: 'tbody tr[data-rsl]',
+      slSelector: '[data-sl]',
+      isEditable: () => isAdmin() && filtered,
+      onMove: async (fromIdx, toIdx) => {
+        const ids = STAFF.map(s => s.id);
+        const [moved] = ids.splice(fromIdx, 1);
+        ids.splice(toIdx, 0, moved);
+        try { STAFF = await api('staff/reorder', { method: 'POST', body: { ids } }); toast(t('saved_ok')); pgStaff(); }
+        catch (e) { toast(e.message, 1); }
+      }
+    });
+  }
 }
 
 function staffForm(x, onDone, fromHome) {

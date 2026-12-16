@@ -155,8 +155,8 @@ async function pgSalary(targetEl, secOverride) {
       const c = salComputeRow(r, pNow);
       Object.keys(totals).forEach(k => totals[k] += n(c[k]));
       const numIn = (k, val, ph = '', hi = false) => `<td class="${hi ? 'hi' : ''}"><input type="number" step="any" data-sr="${i}" data-sk="${k}" value="${esc(val ?? '')}" placeholder="${esc(ph)}" style="min-width:68px" ${disA}></td>`;
-      return `<tr>
-        <td>${bnFmt(i + 1)}</td>
+      return `<tr data-rsl="${i}">
+        <td class="${ed ? 'sl-btn' : ''}" data-sl="${i}" title="${ed ? esc(t('sl_move_hint')) : ''}">${bnFmt(i + 1)}</td>
         <td><input data-sr="${i}" data-sk="empId" value="${esc(r.empId || '')}" style="min-width:65px" ${disA}></td>
         <td><input class="w" data-sr="${i}" data-sk="name" value="${esc(r.name || '')}" style="min-width:165px" ${disA}></td>
         <td><input class="w" data-sr="${i}" data-sk="position" value="${esc(r.position || '')}" style="min-width:130px" ${disA}></td>
@@ -197,6 +197,20 @@ async function pgSalary(targetEl, secOverride) {
     });
   };
   drawBody();
+  if (ed && typeof enableRowReorder === 'function') {
+    enableRowReorder($('#salTbl', v), {
+      rowSelector: 'tbody tr[data-rsl]',
+      slSelector: '[data-sl]',
+      isEditable: () => canEdit(),
+      onMove: (fromIdx, toIdx) => {
+        const [moved] = SAL_DATA.rows.splice(fromIdx, 1);
+        SAL_DATA.rows.splice(toIdx, 0, moved);
+        drawBody();
+        touchSalary();
+        toast(lang === 'bn' ? `SL ${bnFmt(fromIdx + 1)} → SL ${bnFmt(toIdx + 1)}-এ নেওয়া হয়েছে` : `Moved SL ${fromIdx + 1} → SL ${toIdx + 1}`);
+      }
+    });
+  }
 
   const refreshCalcOnly = () => {
     const pNow = n(SAL_DATA.houseRentPct) || 50;
@@ -335,7 +349,7 @@ function renderCustomPolSheet(cs, M, period, ed) {
     <div class="tw"><table id="csTbl">
       <thead><tr><th>#</th>${cols.map((c, i) => `<th title="${Calc.colIndexToLetter(i + 1)}">${esc(c.title)} <small style="opacity:.6">(${Calc.colIndexToLetter(i + 1)})</small></th>`).join('')}${ed ? '<th></th>' : ''}</tr></thead>
       <tbody>
-        ${evalRows.map(({ rObj, vals }, ri) => `<tr><td>${typeof toBnNum === 'function' ? toBnNum(ri + 1) : (ri + 1)}</td>${cols.map((col, ci) => {
+        ${evalRows.map(({ rObj, vals }, ri) => `<tr data-rsl="${ri}"><td class="${ed ? 'sl-btn' : ''}" data-sl="${ri}" title="${ed ? esc(t('sl_move_hint')) : ''}">${typeof toBnNum === 'function' ? toBnNum(ri + 1) : (ri + 1)}</td>${cols.map((col, ci) => {
           const L = Calc.colIndexToLetter(ci + 1);
           if (col.type === 'formula') return `<td class="calc n" data-csf="${ri}:${L}">${fm(n(vals[L]))}</td>`;
           if (col.type === 'number') return `<td><input type="text" inputmode="decimal" data-tk="1" data-csr="${ri}" data-csk="${esc(col.key)}" value="${esc(tkVal(rObj[col.key]))}" ${ed ? '' : 'disabled'}></td>`;
@@ -400,25 +414,41 @@ function renderCustomPolSheet(cs, M, period, ed) {
       touch(); bind();
     });
     const tbl = $('#csTbl', sh);
-    if (tbl) tbl.addEventListener('input', e => {
-      const ri = e.target.dataset.csr, k = e.target.dataset.csk;
-      if (ri === undefined || !k) return;
-      const col = cols.find(c => c.key === k);
-      rowsData[+ri][k] = col && col.type === 'number' ? parseTk(e.target.value) : e.target.value;
-      const evalRows = rowsData.map((rObj, idx) => Calc.evalCustomRow(cols, rObj, idx + 5));
-      cols.forEach((c, ci) => {
-        const L = Calc.colIndexToLetter(ci + 1);
-        if (c.type === 'formula') {
-          const cell = $(`[data-csf="${ri}:${L}"]`, sh);
-          if (cell) cell.textContent = fm(n(evalRows[+ri][L]));
-        }
-        if (c.total && ci > 0) {
-          const tc = $(`[data-cst="${ci}"]`, sh);
-          if (tc) tc.textContent = fm(evalRows.reduce((a, v) => a + n(v[L]), 0));
-        }
+    if (tbl) {
+      tbl.addEventListener('input', e => {
+        const ri = e.target.dataset.csr, k = e.target.dataset.csk;
+        if (ri === undefined || !k) return;
+        const col = cols.find(c => c.key === k);
+        rowsData[+ri][k] = col && col.type === 'number' ? parseTk(e.target.value) : e.target.value;
+        const evalRows = rowsData.map((rObj, idx) => Calc.evalCustomRow(cols, rObj, idx + 5));
+        cols.forEach((c, ci) => {
+          const L = Calc.colIndexToLetter(ci + 1);
+          if (c.type === 'formula') {
+            const cell = $(`[data-csf="${ri}:${L}"]`, sh);
+            if (cell) cell.textContent = fm(n(evalRows[+ri][L]));
+          }
+          if (c.total && ci > 0) {
+            const tc = $(`[data-cst="${ci}"]`, sh);
+            if (tc) tc.textContent = fm(evalRows.reduce((a, v) => a + n(v[L]), 0));
+          }
+        });
+        touch();
       });
-      touch();
-    });
+      if (ed && typeof enableRowReorder === 'function') {
+        enableRowReorder(tbl, {
+          rowSelector: 'tbody tr[data-rsl]',
+          slSelector: '[data-sl]',
+          isEditable: () => canEdit(),
+          onMove: (fromIdx, toIdx) => {
+            const [moved] = rowsData.splice(fromIdx, 1);
+            rowsData.splice(toIdx, 0, moved);
+            touch();
+            bind();
+            toast(lang === 'bn' ? `SL ${typeof toBnNum === 'function' ? toBnNum(fromIdx + 1) : (fromIdx + 1)} → SL ${typeof toBnNum === 'function' ? toBnNum(toIdx + 1) : (toIdx + 1)}-এ নেওয়া হয়েছে` : `Moved SL ${fromIdx + 1} → SL ${toIdx + 1}`);
+          }
+        });
+      }
+    }
   };
   bind();
 }

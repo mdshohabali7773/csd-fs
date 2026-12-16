@@ -28,19 +28,23 @@
     const credit = n(s.tbl) + n(s.ebl) + n(s.city) + n(s.bq) + n(s.credit), cash = n(s.cash);
     const mCredit = n(s.mTbl) + n(s.mEbl) + n(s.mCity) + n(s.mBq) + n(s.mCredit), mCash = n(s.mCash);
     const octTk = n(s.oct) * r.o, dslTk = n(s.dsl) * r.d, parts = mCredit + mCash;
+    const fuelMargin = octTk - n(s.oct) * n((M.rates || {}).octBuy) + dslTk - n(s.dsl) * n((M.rates || {}).dslBuy);
     const purchase = (M.purchases || []).filter(p => p.date === d).reduce((a, p) => a + ((n(p.dLtr) * n(p.dRate) + n(p.oLtr) * n(p.oRate)) || n(p.checkAmount)), 0);
-    const R = M.rates || {};
     return {
       date: d, octLtr: n(s.oct), dslLtr: n(s.dsl), fuelLtr: n(s.oct) + n(s.dsl), octTk, dslTk, fuelTk: octTk + dslTk, parts,
-      cash: cash + mCash, credit: credit + mCredit, fuelSale: credit + cash, purchase, revenue: octTk + dslTk + parts, rO: r.o, rD: r.d, manO: r.manO, manD: r.manD,
-      fuelMargin: octTk - n(s.oct) * n(R.octBuy) + dslTk - n(s.dsl) * n(R.dslBuy),
+      cash: cash + mCash, credit: credit + mCredit, fuelCash: cash, fuelCredit: credit, mCash, mCredit,
+      fuelSale: credit + cash, purchase, revenue: octTk + dslTk + parts, rO: r.o, rD: r.d, manO: r.manO, manD: r.manD,
+      fuelMargin, fuelGross: fuelMargin,
       hasData: Object.keys(s).some(k => !SKIP.includes(k) && n(s[k]) !== 0)
     };
   }
 
-  const KEYS = ['purchase', 'cash', 'credit', 'gross', 'fuelLtr', 'fuelTk', 'octLtr', 'octTk', 'dslLtr', 'dslTk', 'parts', 'net', 'revenue', 'dataDays', 'days'];
+  const KEYS = ['purchase', 'cash', 'credit', 'gross', 'fuelCash', 'fuelCredit', 'fuelGross', 'fuelNet', 'fuelLtr', 'fuelTk', 'octLtr', 'octTk', 'dslLtr', 'dslTk', 'parts', 'motorCogs', 'motorGross', 'net', 'revenue', 'dataDays', 'days'];
   function addT(list) {
-    const t = {}; KEYS.forEach(k => t[k] = list.reduce((a, x) => a + n(x[k]), 0)); t.avg = t.revenue / (t.dataDays || 1); return t;
+    const t = {}; KEYS.forEach(k => t[k] = list.reduce((a, x) => a + n(x[k]), 0));
+    t.avg = t.revenue / (t.dataDays || 1);
+    t.fuelAvg = t.fuelTk / (t.dataDays || 1);
+    return t;
   }
 
   function compute(M, period) {
@@ -50,7 +54,12 @@
     const po = hasVal(gc.poCharge) ? n(gc.poCharge) : n(M.poCharge);
     days.forEach(x => {
       const pc = partsTotal > 0 ? cogs * x.parts / partsTotal : cogs / D;
-      x.gross = x.fuelMargin + x.parts - pc; x.net = x.gross - po / D;
+      x.motorCogs = pc;
+      x.motorGross = x.parts - pc;
+      x.fuelGross = x.fuelMargin;
+      x.fuelNet = x.fuelGross - po / D;
+      x.gross = x.fuelGross + x.motorGross;
+      x.net = x.gross - po / D;
     });
     const t = addT(days.map(x => ({ ...x, dataDays: x.hasData ? 1 : 0, days: 1 })));
     const recv = k => (M.purchases || []).reduce((a, p) => a + n(p[k]), 0), op = M.opening || { octane: {}, diesel: {} };
@@ -63,13 +72,17 @@
       oct: mk(op.octane.ltr, recv('oLtr'), t.octLtr, t.octTk, (M.rates || {}).octBuy, cl.octane),
       dsl: mk(op.diesel.ltr, recv('dLtr'), t.dslLtr, t.dslTk, (M.rates || {}).dslBuy, cl.diesel)
     };
+    t.motorCogs = cogs;
+    t.motorGross = t.parts - cogs;
     if (stock.oct.overridden || stock.dsl.overridden || n(op.octane.ltr) > 0 || n(op.diesel.ltr) > 0) {
       const oPur = (M.purchases || []).reduce((a, p) => a + n(p.oLtr) * n(p.oRate), 0);
       const dPur = (M.purchases || []).reduce((a, p) => a + n(p.dLtr) * n(p.dRate), 0);
       const oOp = stock.oct.opening * n((op.octane || {}).rate), dOp = stock.dsl.opening * n((op.diesel || {}).rate);
       const oK = stock.oct.closing * stock.oct.buy, dK = stock.dsl.closing * stock.dsl.buy;
       const g11 = oOp + oPur + dOp + dPur - (oK + dK);
-      t.gross = (t.fuelTk - g11) + t.parts - cogs;
+      t.fuelGross = t.fuelTk - g11;
+      t.fuelNet = t.fuelGross - po;
+      t.gross = t.fuelGross + t.motorGross;
       t.net = t.gross - po;
     }
     return { ds, days, t, stock };
@@ -82,6 +95,7 @@
     s: ['Particular', 'Opening Stock (Ltr)', 'Received (Ltr)', 'Total (Ltr)', 'Total Sale (Ltr)', 'Sale Price', 'Total Sale Tk', 'Purchase Price', 'Cost of Goods Sold', 'Closing Stock (Ltr)', 'Closing Stock Tk', 'Gross Profit'],
     m: ['Sl No', 'Date', 'Octane (L)', 'Rate', 'Total (Tk)', 'Diesel (L)', 'Rate', 'Total (Tk)', 'Gross Total', 'Remarks'],
     f: ['Sl No', 'Date', 'Octane (L)', 'Rate', 'Total (Tk)', 'Diesel (L)', 'Rate', 'Total (Tk)', 'Gross Total', 'Octane Purch (L)', 'Rate', 'Taka', 'Diesel Purch (L)', 'Rate', 'Taka', 'Total Profit', 'Rmk'],
+    sp: ['Particulars', 'Qty (Ltr)', 'Rate / Info', 'Amount (Tk)'],
     b: ['Section / Particulars', 'Octane (Ltr)', 'Diesel (Ltr)', 'Total Qty (Ltr)', 'Amount (Tk)', 'Remarks']
   };
   const HEADS_BN = {
@@ -91,11 +105,12 @@
     s: ['বিবরণ', 'ওপেনিং স্টক (লিটার)', 'গ্রহণ (লিটার)', 'মোট (লিটার)', 'মোট বিক্রি (লিটার)', 'বিক্রয় মূল্য', 'মোট বিক্রি টাকা', 'ক্রয় মূল্য', 'বিক্রিত পণ্যের ব্যয়', 'সমাপনী স্টক (লিটার)', 'সমাপনী স্টক টাকা', 'গ্রস প্রফিট'],
     m: ['ক্রম', 'তারিখ', 'অকটেন (লি.)', 'রেট', 'মোট (টাকা)', 'ডিজেল (লি.)', 'রেট', 'মোট (টাকা)', 'সর্বমোট', 'মন্তব্য'],
     f: ['ক্রম', 'তারিখ', 'অকটেন (লি.)', 'রেট', 'মোট (টাকা)', 'ডিজেল (লি.)', 'রেট', 'মোট (টাকা)', 'সর্বমোট', 'অকটেন ক্রয় (লি.)', 'রেট', 'টাকা', 'ডিজেল ক্রয় (লি.)', 'রেট', 'টাকা', 'মোট লাভ', 'মন্তব্য'],
+    sp: ['বিবরণ', 'পরিমাণ (লিটার)', 'রেট / তথ্য', 'টাকা'],
     b: ['বিভাগ / বিবরণ', 'অকটেন (লিটার)', 'ডিজেল (লিটার)', 'মোট পরিমাণ (লিটার)', 'টাকা', 'মন্তব্য']
   };
-  const ORDER = ['p', 'a', 'g', 's', 'm', 'f', 'b'];
-  const TITLES = { p: 'Purchase', a: 'Daily Sale State', g: 'Gross Profit (GP)', s: 'Stock Report', m: 'Daily Sale Report', f: 'Daily Profit State', b: 'Balance Sheet' };
-  const TITLES_BN = { p: 'পারচেজ', a: 'ডেইলি সেল স্টেট', g: 'গ্রস প্রফিট (GP)', s: 'স্টক রিপোর্ট', m: 'ডেইলি সেল রিপোর্ট', f: 'ডেইলি প্রফিট স্টেট', b: 'ব্যালেন্স শিট' };
+  const ORDER = ['p', 'a', 'g', 's', 'm', 'f', 'sp', 'b'];
+  const TITLES = { p: 'Purchase', a: 'Daily Sale State', g: 'Gross Profit (GP)', s: 'Stock Report', m: 'Daily Sale Report', f: 'Daily Profit State', sp: 'Sell & Profit State', b: 'Balance Sheet' };
+  const TITLES_BN = { p: 'পারচেজ', a: 'ডেইলি সেল স্টেট', g: 'গ্রস প্রফিট (GP)', s: 'স্টক রিপোর্ট', m: 'ডেইলি সেল রিপোর্ট', f: 'ডেইলি প্রফিট স্টেট', sp: 'সেল ও প্রফিট স্টেট', b: 'ব্যালেন্স শিট' };
 
   const SUB_KEYS = {
     a: ['', '', '', '', 'A', 'B', 'C', 'D', 'E', 'F=A+B+C+D+E', 'G', 'H=F+G', 'I', 'J', 'K', 'L', 'M', 'N', 'O=SUM(I:N)', ''],
@@ -285,17 +300,29 @@
     const g15 = hasVal(gc.saleAmt) ? n(gc.saleAmt) : c.t.fuelTk;
     const g17 = g15 - g13;
 
-    const shO = hasVal(gc.shOctQty) ? n(gc.shOctQty) : (hasVal(gs.octane) ? n(gs.octane) : nso);
-    const shOPrice = hasVal(gc.shOctPrice) ? n(gc.shOctPrice) : so.buy;
-    const shOTk = Math.abs(shO * shOPrice);
-
     const shD = hasVal(gc.shDslQty) ? n(gc.shDslQty) : (hasVal(gs.diesel) ? n(gs.diesel) : nsd);
     const shDPrice = hasVal(gc.shDslPrice) ? n(gc.shDslPrice) : sd.buy;
-    const shDTk = Math.abs(shD * shDPrice);
+    const shDTkAuto = -(shD * shDPrice);
+    const shDTk = hasVal(gc.shDslTk) ? n(gc.shDslTk) : shDTkAuto;
+
+    const shO = hasVal(gc.shOctQty) ? n(gc.shOctQty) : (hasVal(gs.octane) ? n(gs.octane) : nso);
+    const shOPrice = hasVal(gc.shOctPrice) ? n(gc.shOctPrice) : so.buy;
+    const shOTkAuto = -(shO * shOPrice);
+    const shOTk = hasVal(gc.shOctTk) ? n(gc.shOctTk) : shOTkAuto;
 
     const shPoQty = hasVal(gc.shPoQty) ? n(gc.shPoQty) : 0;
+    const shPoRate = hasVal(gc.shPoRate) ? n(gc.shPoRate) : '';
     const shPoAmt = hasVal(gc.shPoAmt) ? n(gc.shPoAmt) : g12;
-    const gpDiff = Math.abs((shO * shOPrice) + (shD * shDPrice) - shPoAmt);
+
+    const shTotQtyAuto = shD + shO + shPoQty;
+    const shTotQty = hasVal(gc.shTotQty) ? n(gc.shTotQty) : shTotQtyAuto;
+    const shTotRate = hasVal(gc.shTotRate) ? n(gc.shTotRate) : '';
+    const shTotTkAuto = shDTk + shOTk + shPoAmt;
+    const shTotTk = hasVal(gc.shTotTk) ? n(gc.shTotTk) : shTotTkAuto;
+
+    const gpDiffQty = hasVal(gc.gpDiffQty) ? n(gc.gpDiffQty) : '';
+    const gpDiffRate = hasVal(gc.gpDiffRate) ? n(gc.gpDiffRate) : '';
+    const gpDiff = hasVal(gc.gpDiffAmt) ? n(gc.gpDiffAmt) : shTotTk;
 
     const L = (x, lab, val, edit) => ({ x, c: [lab, '', '', '', '', '', val], ...(edit ? { edit } : {}) });
     o.g = {
@@ -314,13 +341,111 @@
         L(16, 'Cost of Goods Sold', g13),
         { x: 17, tot: 1, c: ['Gross Profit', '', '', '', '', '', g17] },
         { x: 18, gap: 1, c: ['', '', '', '', '', '', ''] },
-        { x: 19, sec: 1, c: ['Particular', '', 'Litre', 'Taka', '', 'Rate / Price', ''] },
-        { x: 21, c: ['Octane Shortage / Surplus', '', shO, shOTk, '', shOPrice, ''], edit: { 2: { k: 'shOctQty', def: hasVal(gs.octane) ? n(gs.octane) : nso, legacyGs: 'octane' }, 5: { k: 'shOctPrice', def: so.buy } } },
-        { x: 22, c: ['Diesel Shortage / Surplus', '', shD, shDTk, '', shDPrice, ''], edit: { 2: { k: 'shDslQty', def: hasVal(gs.diesel) ? n(gs.diesel) : nsd, legacyGs: 'diesel' }, 5: { k: 'shDslPrice', def: sd.buy } } },
-        { x: 23, c: ['Add: PO Charge', '', shPoQty, shPoAmt, '', '', ''], edit: { 2: { k: 'shPoQty', def: 0 }, 3: { k: 'shPoAmt', def: g12, tk: 1 } } },
-        { x: 240, gap: 1, c: ['', '', '', '', '', '', ''] },
-        { x: 24, tot: 1, c: ['GP Difference', '', shO + shD + shPoQty, gpDiff, '', '', ''] }
-      ], foot: []
+        { x: 19, sec: 1, c: ['Particular', '', 'Liter/Qty', 'Total Taka', '', 'Rate', ''] },
+        { x: 20, tot: 1, c: ['GP Difference', '', gpDiffQty, gpDiff, '', gpDiffRate, ''] },
+        { x: 21, gap: 1, c: ['', '', '', '', '', '', ''] },
+        { x: 22, c: ['Diesel Shortage / Surplus', '', shD, shDTk, '', shDPrice, ''] },
+        { x: 23, c: ['Octane Shortage / Surplus', '', shO, shOTk, '', shOPrice, ''] },
+        { x: 24, c: ['Add: PO Charge', '', shPoQty, shPoAmt, '', shPoRate, ''] },
+        { x: 25, tot: 1, c: ['Total', '', shTotQty, shTotTk, '', shTotRate, ''] }
+      ],
+      noteBoxes: {
+        box1: {
+          head: ['Particular', 'Liter/Qty', 'Rate', 'Total Taka'],
+          rows: [
+            {
+              x: 20, tot: 1,
+              c: ['GP Difference', gpDiffQty, gpDiffRate, gpDiff],
+              acct: [1, 3],
+              edit: {
+                1: { k: 'gpDiffQty', def: '', blankDef: 1 },
+                2: { k: 'gpDiffRate', def: '', blankDef: 1 },
+                3: { k: 'gpDiffAmt', def: shTotTk, tk: 1 }
+              }
+            }
+          ]
+        },
+        box2: {
+          head: ['', 'Liter', 'Taka', 'Taka'],
+          rows: [
+            {
+              x: 22,
+              c: ['Diesel Shortage / Surplus', shD, shDPrice, shDTk],
+              acct: [1, 3],
+              edit: {
+                1: { k: 'shDslQty', def: hasVal(gs.diesel) ? n(gs.diesel) : nsd, legacyGs: 'diesel' },
+                2: { k: 'shDslPrice', def: sd.buy },
+                3: { k: 'shDslTk', def: shDTkAuto, tk: 1 }
+              }
+            },
+            {
+              x: 23,
+              c: ['Octane Shortage / Surplus', shO, shOPrice, shOTk],
+              acct: [1, 3],
+              edit: {
+                1: { k: 'shOctQty', def: hasVal(gs.octane) ? n(gs.octane) : nso, legacyGs: 'octane' },
+                2: { k: 'shOctPrice', def: so.buy },
+                3: { k: 'shOctTk', def: shOTkAuto, tk: 1 }
+              }
+            },
+            {
+              x: 24,
+              c: ['Add: PO Charge', shPoQty, shPoRate, shPoAmt],
+              acct: [1, 3],
+              edit: {
+                1: { k: 'shPoQty', def: 0 },
+                2: { k: 'shPoRate', def: '', blankDef: 1 },
+                3: { k: 'shPoAmt', def: g12, tk: 1 }
+              }
+            },
+            {
+              x: 25, tot: 1,
+              c: ['', shTotQty, shTotRate, shTotTk],
+              acct: [1, 3],
+              edit: {
+                1: { k: 'shTotQty', def: shTotQtyAuto },
+                2: { k: 'shTotRate', def: '', blankDef: 1 },
+                3: { k: 'shTotTk', def: shTotTkAuto, tk: 1 }
+              }
+            }
+          ]
+        }
+      },
+      foot: []
+    };
+
+    // 7. Sell & Profit State (CSD Filling Station upper box + Motor Parts Shop lower box)
+    const mpCash = at[17], mpTotal = at[18], mpCredit = mpTotal - mpCash, mpGross = mpTotal - mCogs;
+    const spFsRows = [
+      { x: 5, sec: 1, box: 'fs', c: ['CSD Filling Station', '', '', ''] },
+      { x: 6, box: 'fs', c: ['Octane Sale', so.sold, n(R.octSell), so.sellTk] },
+      { x: 7, box: 'fs', c: ['Diesel Sale', sd.sold, n(R.dslSell), sd.sellTk] },
+      { x: 8, tot: 1, box: 'fs', c: ['Total Sell (Filling Station)', so.sold + sd.sold, '', g15] },
+      { x: 9, box: 'fs', c: ['Fuel Cost (Opening + Purchase - Closing)', '', '', g11] },
+      { x: 10, box: 'fs', c: ['Add: P/O & BC Charge', '', '', g12] },
+      { x: 11, box: 'fs', c: ['Cost of Goods Sold (COGS)', '', '', g13] },
+      { x: 12, tot: 1, box: 'fs', c: ['Gross Profit (CSD Filling Station)', '', '', g17] }
+    ];
+    const spMpRows = [
+      { x: 21, sec: 1, box: 'mp', c: ['Motor Parts Shop', '', '', ''] },
+      { x: 22, box: 'mp', c: ['Credit Sell (Bank / Card / Credit)', '', '', mpCredit] },
+      { x: 23, box: 'mp', c: ['Cash Sell', '', '', mpCash] },
+      { x: 24, tot: 1, box: 'mp', c: ['Total Sell Taka', '', '', mpTotal] },
+      { x: 25, box: 'mp', c: ['Cost of Goods Sold', '', '', mCogs], editCogs: 1 },
+      { x: 26, tot: 1, box: 'mp', c: ['Gross Profit (Motor Parts Shop)', '', '', mpGross] }
+    ];
+    const spCombRows = [
+      { x: 40, sec: 1, box: 'comb', c: ['Combined Summary (Filling Station + Motor Parts)', '', '', ''] },
+      { x: 41, box: 'comb', c: ['Total Combined Sell Taka', '', '', g15 + mpTotal] },
+      { x: 42, box: 'comb', c: ['Total Combined Cost of Goods Sold', '', '', g13 + mCogs] },
+      { x: 43, tot: 1, box: 'comb', c: ['Total Combined Gross Profit', '', '', g17 + mpGross] }
+    ];
+    o.sp = {
+      fsRows: spFsRows,
+      mpRows: spMpRows,
+      summaryRows: spCombRows,
+      rows: [...spFsRows, { x: 20, gap: 1, box: 'gap', c: ['', '', '', ''] }, ...spMpRows],
+      foot: spCombRows
     };
 
     // 7. Balance Sheet
@@ -463,7 +588,20 @@
     'Total Revenue (Fuel + Motor Parts)': 'মোট আয় (জ্বালানি + মোটর পার্টস)',
     'Total Cost (Fuel COGS + Parts COGS + P/O)': 'মোট খরচ (জ্বালানি + পার্টস + পি/ও)',
     'NET PROFIT / BALANCE': 'নিট লাভ / ব্যালেন্স',
-    'Edited Closing': 'সম্পাদিত সমাপনী', 'Auto Closing': 'অটো সমাপনী'
+    'Edited Closing': 'সম্পাদিত সমাপনী', 'Auto Closing': 'অটো সমাপনী',
+    'Liter/Qty': 'লিটার/পরিমাণ', 'Total Taka': 'মোট টাকা', 'Rate': 'দর', 'Liter': 'লিটার',
+    'CSD Filling Station': 'সিএসডি ফিলিং স্টেশন', 'Motor Parts Shop': 'মোটর পার্টস শপ',
+    'Octane Sale': 'অকটেন বিক্রি', 'Diesel Sale': 'ডিজেল বিক্রি',
+    'Total Sell (Filling Station)': 'মোট বিক্রি (ফিলিং স্টেশন)',
+    'Fuel Cost (Opening + Purchase - Closing)': 'জ্বালানি খরচ (ওপেনিং + ক্রয় - সমাপনী)',
+    'Cost of Goods Sold (COGS)': 'বিক্রিত পণ্যের ব্যয় (COGS)',
+    'Gross Profit (CSD Filling Station)': 'গ্রস প্রফিট (সিএসডি ফিলিং স্টেশন)',
+    'Credit Sell (Bank / Card / Credit)': 'ক্রেডিট বিক্রি (ব্যাংক / কার্ড / বাকি)',
+    'Cash Sell': 'ক্যাশ বিক্রি', 'Total Sell Taka': 'মোট বিক্রি টাকা',
+    'Gross Profit (Motor Parts Shop)': 'গ্রস প্রফিট (মোটর পার্টস শপ)',
+    'Combined Summary (Filling Station + Motor Parts)': 'সমন্বিত সারসংক্ষেপ (ফিলিং স্টেশন + মোটর পার্টস)',
+    'Total Combined Sell Taka': 'সর্বমোট বিক্রি টাকা', 'Total Combined Cost of Goods Sold': 'সর্বমোট বিক্রিত পণ্যের ব্যয়',
+    'Total Combined Gross Profit': 'সর্বমোট গ্রস প্রফিট'
   };
 
   return { dates, rates, day, compute, addT, sheetsModel, getHeads, getTitle, colIndexToLetter, evalCustomRow, HEADS, HEADS_BN, ORDER, TITLES, TITLES_BN, SUB_KEYS, SHEET_TEXT_BN };
