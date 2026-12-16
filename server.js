@@ -1129,7 +1129,7 @@ app.post('/api/export', auth, async (req, res) => {
     const b = req.body || {}; let period;
     if (/^\d{4}-(0[1-9]|1[0-2])$/.test(b.ym || '')) period = b.ym; else if (okRange(b.from, b.to)) period = { from: b.from, to: b.to }; else return res.status(400).json({ error: 'Bad period' });
     const M = validM(b.M) ? b.M : typeof period === 'string' ? (db.months[period] || blankMonth(period)) : buildPeriod(b.from, b.to);
-    const wb = await buildXlsx(M, period, db.settings, Array.isArray(b.sheets) ? b.sheets : null, { hideCols: b.hideCols || {}, hideRows: b.hideRows || {} });
+    const wb = await buildXlsx(M, period, db.settings, Array.isArray(b.sheets) ? b.sheets : null, { hideCols: b.hideCols || {}, hideRows: b.hideRows || {}, spFilter: b.spFilter || 'both' });
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     res.setHeader('Content-Disposition', 'attachment; filename="CSD-Audit.xlsx"');
     await wb.xlsx.write(res); res.end();
@@ -1143,8 +1143,9 @@ app.post('/api/export-pdf', auth, (req, res) => {
     const { jsPDF } = require('jspdf');
     const autoTable = require('jspdf-autotable').default || require('jspdf-autotable');
     const rawSheet = String(b.sheet || 'p');
+    const spFilter = ['fs', 'mp', 'both'].includes(b.spFilter) ? b.spFilter : 'both';
     const label = typeof period === 'string' ? new Date(period + '-01T00:00:00Z').toLocaleString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' }) : `${period.from} to ${period.to}`;
-    let title = 'Report', H = [], allRows = [], extra = null, extraBoxes = null, orient = 'landscape';
+    let title = 'Report', H = [], allRows = [], extra = null, extraBoxes = null, gpNoteBoxes = null, spModel = null, orient = 'landscape';
 
     if (rawSheet.startsWith('custom_')) {
       const cid = rawSheet.slice(7);
@@ -1172,7 +1173,9 @@ app.post('/api/export-pdf', auth, (req, res) => {
       allRows = [...m.rows, ...(m.foot || []).map(f => ({ ...f, tot: 1 }))];
       extra = m.extra;
       extraBoxes = m.extraBoxes;
-      orient = (k === 'b' || k === 'm') ? 'portrait' : 'landscape';
+      gpNoteBoxes = k === 'g' ? m.noteBoxes : null;
+      spModel = k === 'sp' ? m : null;
+      orient = (k === 'b' || k === 'm' || k === 'sp') ? 'portrait' : 'landscape';
     }
 
     const doc = new jsPDF({ orientation: orient, unit: 'mm', format: 'a4' });
@@ -1185,62 +1188,97 @@ app.post('/api/export-pdf', auth, (req, res) => {
       doc.text(String(db.settings.address), pw / 2, y, { align: 'center' });
       y += 5;
     }
+    const spTag = rawSheet === 'sp' ? (spFilter === 'fs' ? ' (CSD Filling Station)' : spFilter === 'mp' ? ' (Motor Parts Shop)' : '') : '';
     doc.setFont('helvetica', 'bold'); doc.setFontSize(11);
-    doc.text(`${title} — ${label}`, pw / 2, y, { align: 'center' });
-    const isIntCol = i => i === 0 && !['g', 's', 'b'].includes(rawSheet) && !rawSheet.startsWith('custom_');
+    doc.text(`${title}${spTag} — ${label}`, pw / 2, y, { align: 'center' });
+    const isIntCol = i => i === 0 && !['g', 's', 'b', 'sp'].includes(rawSheet) && !rawSheet.startsWith('custom_');
     const fmt = (v, i) => typeof v === 'number' ? (isIntCol(i) ? String(v) : v.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })) : String(v ?? '');
-    const mainPdfRows = rawSheet === 'g' ? allRows.filter(r => r.x < 18) : allRows;
-    const gpNotePdfRows = rawSheet === 'g' ? allRows.filter(r => r.x >= 19) : [];
-    const pdfCols = rawSheet === 'p' ? H.map((_, i) => i).filter(i => i < 14) : H.map((_, i) => i);
-    const pdfH = pdfCols.map(i => H[i]);
-    autoTable(doc, {
-      startY: y + 4,
-      head: [pdfH],
-      body: mainPdfRows.map(r => pdfCols.map(i => r.gap ? '' : fmt(r.c[i], i))),
-      theme: 'grid',
-      styles: { fontSize: pdfH.length > 14 ? 6.2 : pdfH.length > 9 ? 7.2 : 8.5, cellPadding: 1.4, textColor: [0, 0, 0], lineColor: [80, 80, 80], lineWidth: 0.2 },
-      headStyles: { fillColor: [217, 226, 243], textColor: [0, 0, 0], fontStyle: 'bold', halign: 'center' },
-      didParseCell: data => {
-        if (data.section === 'body') {
-          const r = mainPdfRows[data.row.index];
-          if (r && r.gap) { data.cell.styles.fillColor = [255, 255, 255]; data.cell.styles.minCellHeight = 4; }
-          else {
-            if (r && typeof r.c[pdfCols[data.column.index]] === 'number') data.cell.styles.halign = 'right';
-            if (r && r.tot) { data.cell.styles.fontStyle = 'bold'; data.cell.styles.fillColor = [226, 239, 218]; }
-            else if (r && r.sec) { data.cell.styles.fontStyle = 'bold'; data.cell.styles.fillColor = [242, 244, 248]; }
-          }
-        }
-      }
-    });
     const fmtAcctPdf = v => { const x = +v || 0; if (Math.abs(x) < 0.005) return '-'; return x < 0 ? `(${fmt(Math.abs(x), 2)})` : fmt(x, 2); };
-    if (gpNotePdfRows.length) {
-      const nIdxs = [0, 2, 3, 5];
-      const noteHead = gpNotePdfRows.filter(r => r.sec);
-      const noteBody = gpNotePdfRows.filter(r => !r.sec);
-      const noteStartY = (doc.lastAutoTable ? doc.lastAutoTable.finalY : y + 20) + 6;
-      doc.setFont('helvetica', 'bold'); doc.setFontSize(9);
-      doc.text('Note:', 14, noteStartY);
+
+    if (rawSheet === 'sp' && spModel) {
+      let curY = y + 5;
+      const drawSpBoxPdf = (boxRows, withHead) => {
+        autoTable(doc, {
+          startY: curY,
+          head: withHead ? [H] : undefined,
+          body: boxRows.map(r => r.c.map((v, i) => fmt(v, i))),
+          theme: 'grid',
+          styles: { fontSize: 8.8, cellPadding: 2, textColor: [0, 0, 0], lineColor: [80, 80, 80], lineWidth: 0.25 },
+          headStyles: { fillColor: [217, 226, 243], textColor: [0, 0, 0], fontStyle: 'bold', halign: 'center' },
+          didParseCell: data => {
+            if (data.section === 'body') {
+              const r = boxRows[data.row.index];
+              if (r && r.sec) {
+                data.cell.styles.fontStyle = 'bold';
+                data.cell.styles.fillColor = [242, 244, 248];
+              } else {
+                if (r && typeof r.c[data.column.index] === 'number') data.cell.styles.halign = 'right';
+                if (r && r.tot) { data.cell.styles.fontStyle = 'bold'; data.cell.styles.fillColor = [226, 239, 218]; }
+              }
+            }
+          }
+        });
+        curY = (doc.lastAutoTable ? doc.lastAutoTable.finalY : curY + 20) + 6;
+      };
+      if (spFilter === 'both' || spFilter === 'fs') drawSpBoxPdf(spModel.fsRows, true);
+      if (spFilter === 'both' || spFilter === 'mp') drawSpBoxPdf(spModel.mpRows, true);
+      if (spFilter === 'both') drawSpBoxPdf(spModel.summaryRows, false);
+    } else {
+      const mainPdfRows = rawSheet === 'g' ? allRows.filter(r => r.x < 18) : allRows;
+      const pdfCols = rawSheet === 'p' ? H.map((_, i) => i).filter(i => i < 14) : H.map((_, i) => i);
+      const pdfH = pdfCols.map(i => H[i]);
       autoTable(doc, {
-        startY: noteStartY + 2,
-        head: noteHead.map(r => nIdxs.map(i => fmt(r.c[i], i))),
-        body: noteBody.map(r => nIdxs.map(i => r.gap ? '' : (i !== 5 && typeof r.c[i] === 'number' ? fmtAcctPdf(r.c[i]) : fmt(r.c[i], i)))),
+        startY: y + 4,
+        head: [pdfH],
+        body: mainPdfRows.map(r => pdfCols.map(i => r.gap ? '' : fmt(r.c[i], i))),
         theme: 'grid',
-        tableWidth: (pw - 28) * 0.50,
-        margin: { left: 14 },
-        styles: { fontSize: 7.5, cellPadding: 1.4, textColor: [0, 0, 0], lineColor: [80, 80, 80], lineWidth: 0.2 },
+        styles: { fontSize: pdfH.length > 14 ? 6.2 : pdfH.length > 9 ? 7.2 : 8.5, cellPadding: 1.4, textColor: [0, 0, 0], lineColor: [80, 80, 80], lineWidth: 0.2 },
         headStyles: { fillColor: [217, 226, 243], textColor: [0, 0, 0], fontStyle: 'bold', halign: 'center' },
         didParseCell: data => {
           if (data.section === 'body') {
-            const r = noteBody[data.row.index];
-            if (r && r.gap) { data.cell.styles.fillColor = [255, 255, 255]; data.cell.styles.minCellHeight = 3.5; }
+            const r = mainPdfRows[data.row.index];
+            if (r && r.gap) { data.cell.styles.fillColor = [255, 255, 255]; data.cell.styles.minCellHeight = 4; }
             else {
-              if (r && typeof r.c[nIdxs[data.column.index]] === 'number') data.cell.styles.halign = 'right';
+              if (r && typeof r.c[pdfCols[data.column.index]] === 'number') data.cell.styles.halign = 'right';
               if (r && r.tot) { data.cell.styles.fontStyle = 'bold'; data.cell.styles.fillColor = [226, 239, 218]; }
-              else if (r && r.sec) { data.cell.styles.fontStyle = 'bold'; data.cell.styles.fillColor = [242, 244, 248]; data.cell.styles.halign = 'center'; }
+              else if (r && r.sec) { data.cell.styles.fontStyle = 'bold'; data.cell.styles.fillColor = [242, 244, 248]; }
             }
           }
         }
       });
+      if (gpNoteBoxes) {
+        let noteY = (doc.lastAutoTable ? doc.lastAutoTable.finalY : y + 20) + 6;
+        doc.setFont('helvetica', 'bold'); doc.setFontSize(9);
+        doc.text('Note:', 14, noteY);
+        noteY += 2;
+        const drawNoteBoxPdf = box => {
+          autoTable(doc, {
+            startY: noteY,
+            head: [box.head],
+            body: box.rows.map(r => r.c.map((v, i) => {
+              if (i === 0) return String(v ?? '');
+              if (v === '' || v === null || v === undefined) return '-';
+              const isAcct = (r.acct && r.acct.includes(i)) || i !== 2;
+              return typeof v === 'number' ? (isAcct ? fmtAcctPdf(v) : fmt(v, i)) : String(v);
+            })),
+            theme: 'grid',
+            tableWidth: (pw - 28) * 0.52,
+            margin: { left: 14 },
+            styles: { fontSize: 7.5, cellPadding: 1.4, textColor: [0, 0, 0], lineColor: [80, 80, 80], lineWidth: 0.2 },
+            headStyles: { fillColor: [217, 226, 243], textColor: [0, 0, 0], fontStyle: 'bold', halign: 'center' },
+            didParseCell: data => {
+              if (data.section === 'body') {
+                const r = box.rows[data.row.index];
+                if (data.column.index > 0) data.cell.styles.halign = 'right';
+                if (r && r.tot) { data.cell.styles.fontStyle = 'bold'; data.cell.styles.fillColor = [226, 239, 218]; }
+              }
+            }
+          });
+          noteY = (doc.lastAutoTable ? doc.lastAutoTable.finalY : noteY + 12) + 4;
+        };
+        drawNoteBoxPdf(gpNoteBoxes.box1);
+        drawNoteBoxPdf(gpNoteBoxes.box2);
+      }
     }
     if (extraBoxes) {
       const boxY = (doc.lastAutoTable ? doc.lastAutoTable.finalY : y + 20) + 6;
@@ -1340,7 +1378,7 @@ app.post('/api/letter-pdf', auth, (req, res) => {
 });
 
 const printCache = new Map();
-const PRINT_STYLE = `@page{size:__SIZE__ __ORIENT__;margin:__MARGIN__}body{font-family:system-ui,-apple-system,"Noto Sans Bengali",sans-serif;margin:0;padding:0;color:#000;background:#e2e8f0}.ps{page-break-after:always}.ps:last-child{page-break-after:auto}.ps h2{font-size:15px;margin:0 0 8px;text-align:center}.ps .ph1{display:flex;flex-direction:column;gap:3px;align-items:center;justify-content:center;text-align:center;margin-bottom:6px}.ps .ph1 img{height:42px}table{width:100%;border-collapse:collapse;font-size:9.5px}th,td{padding:3px 4px;border:1px solid #444}th{background:#d9e2f3;text-align:center}tr.tot td{font-weight:800;background:#e2efda}tr.bs-sec td{font-weight:700;background:#f2f4f8}tr.gap-row td{border-left:none!important;border-right:none!important;height:10px;background:#fff!important}.g-fs{background:#ddebf7!important}.g-ps{background:#e2efda!important}.sub-k th{background:#f2f4f8;font-size:8.5px;font-weight:700}.gp-note-wrap{margin-top:10px}.gp-note-tbl{width:50%!important;margin:0!important}.gp-note-tbl th,.gp-note-tbl thead th{text-align:center!important}.stock-extra-grid{display:flex;gap:24px;justify-content:center;margin-top:12px}.stock-extra-tbl{width:auto!important;min-width:250px;border:1.5px solid #000}.stock-extra-tbl th{background:#f2f4f8}.stock-extra-tbl td:first-child{font-weight:600}.stock-extra-tbl td.n{text-align:right;font-weight:600}.sal-sigs{display:flex;justify-content:space-between;gap:10px;margin-top:36px;padding:0 10px}.sal-sigs div{text-align:center;min-width:85px;border-top:1px solid #000;padding-top:4px;font-size:10px;font-weight:700}@media print{body{padding:0;background:#fff}.no-pr{display:none!important}tr.tot td,th,tr.bs-sec td,.g-fs,.g-ps{-webkit-print-color-adjust:exact;print-color-adjust:exact}}`;
+const PRINT_STYLE = `@page{size:__SIZE__ __ORIENT__;margin:__MARGIN__}body{font-family:system-ui,-apple-system,"Noto Sans Bengali",sans-serif;margin:0;padding:0;color:#000;background:#e2e8f0}.ps{page-break-after:always}.ps:last-child{page-break-after:auto}.ps h2{font-size:15px;margin:0 0 8px;text-align:center}.ps .ph1{display:flex;flex-direction:column;gap:3px;align-items:center;justify-content:center;text-align:center;margin-bottom:6px}.ps .ph1 img{height:42px}table{width:100%;border-collapse:collapse;font-size:9.5px}th,td{padding:3px 4px;border:1px solid #444}th{background:#d9e2f3;text-align:center}tr.tot td{font-weight:800;background:#e2efda}tr.bs-sec td,tr.bs-sec th{font-weight:700;background:#f2f4f8}tr.gap-row td{border-left:none!important;border-right:none!important;height:10px;background:#fff!important}.g-fs{background:#ddebf7!important}.g-ps{background:#e2efda!important}.sub-k th{background:#f2f4f8;font-size:8.5px;font-weight:700}.gp-note-wrap{margin-top:10px}.gp-note-title{font-weight:700;text-decoration:underline;margin-bottom:4px;text-align:left;font-size:10px}.gp-note-gap{height:10px}.gp-note-tbl{width:54%!important;margin:0!important}.gp-note-tbl th,.gp-note-tbl thead th{text-align:center!important}.stock-extra-grid{display:flex;gap:24px;justify-content:center;margin-top:12px}.stock-extra-tbl{width:auto!important;min-width:250px;border:1.5px solid #000}.stock-extra-tbl th{background:#f2f4f8}.stock-extra-tbl td:first-child{font-weight:600}.stock-extra-tbl td.n{text-align:right;font-weight:600}.sal-sigs{display:flex;justify-content:space-between;gap:10px;margin-top:36px;padding:0 10px}.sal-sigs div{text-align:center;min-width:85px;border-top:1px solid #000;padding-top:4px;font-size:10px;font-weight:700}@media print{body{padding:0;background:#fff}.no-pr{display:none!important}tr.tot td,th,tr.bs-sec td,tr.bs-sec th,.g-fs,.g-ps{-webkit-print-color-adjust:exact;print-color-adjust:exact}}`;
 const safeJson = v => JSON.stringify(v).replace(/</g, '\\u003c');
 const renderPrintPreviewPage = ({ html, orient, size, margin, title, token, lang }) => {
   const css = PRINT_STYLE.replace('__SIZE__', size).replace('__ORIENT__', orient).replace('__MARGIN__', margin);

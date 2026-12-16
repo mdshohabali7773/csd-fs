@@ -40,6 +40,7 @@ async function build(M, period, S, sheets, opts) {
     s: safeSheetName(getTitle('s', S, 'en')),
     m: safeSheetName(getTitle('m', S, 'en')),
     f: safeSheetName(getTitle('f', S, 'en')),
+    sp: safeSheetName(getTitle('sp', S, 'en')),
     b: safeSheetName(getTitle('b', S, 'en'))
   };
   const W = {}; Object.keys(N).forEach(k => W[k] = wb.addWorksheet(N[k]));
@@ -262,20 +263,77 @@ async function build(M, period, S, sheets, opts) {
   put(ws, 16, ['Cost of Goods Sold', '', null, null, null, null, F('G13')], gf);
   put(ws, 17, ['Gross Profit', '', null, null, null, null, F('G15-G16')], gf, true, 'FFE2EFDA');
   // Row 18: BLANK GAP ROW
-  ws.getCell('A19').value = 'Note:'; ws.getCell('A19').font = { bold: true };
-  put(ws, 20, ['Particular', '', 'Litre', 'Taka', '', 'Rate / Price', ''], null, true, 'FFF2F4F8');
-  ['A20', 'C20', 'D20', 'F20'].forEach(addr => { ws.getCell(addr).alignment = { horizontal: 'center', vertical: 'middle' }; });
-  const shOFormula = hasVal(gc.shOctQty) ? +gc.shOctQty : (hasVal(gs.octane) ? +gs.octane : F(`${sq}J26`));
+  ws.getCell('A19').value = 'Note:'; ws.getCell('A19').font = { bold: true, underline: true };
+  // Box 1 (4 columns): Particular | Liter/Qty | Rate | Total Taka
+  put(ws, 20, ['Particular', 'Liter/Qty', 'Rate', 'Total Taka'], null, true, 'FFD9E2F3');
+  ['A20', 'B20', 'C20', 'D20'].forEach(addr => { ws.getCell(addr).alignment = { horizontal: 'center', vertical: 'middle' }; });
+  put(ws, 21, ['GP Difference', hasVal(gc.gpDiffQty) ? +gc.gpDiffQty : null, hasVal(gc.gpDiffRate) ? +gc.gpDiffRate : null, hasVal(gc.gpDiffAmt) ? +gc.gpDiffAmt : F('D27')], [null, ACCT, NUM, ACCT], true, 'FFE2EFDA');
+  // Row 22: BLANK GAP ROW between Box 1 & Box 2
+  // Box 2 (4 columns): '' | Liter | Taka | Taka
+  put(ws, 23, ['', 'Liter', 'Taka', 'Taka'], null, true, 'FFD9E2F3');
+  ['A23', 'B23', 'C23', 'D23'].forEach(addr => { ws.getCell(addr).alignment = { horizontal: 'center', vertical: 'middle' }; });
   const shDFormula = hasVal(gc.shDslQty) ? +gc.shDslQty : (hasVal(gs.diesel) ? +gs.diesel : F(`${sq}F26`));
-  put(ws, 21, ['Octane Shortage / Surplus', '', shOFormula, F('ABS(C21*F21)'), '', hasVal(gc.shOctPrice) ? +gc.shOctPrice : F(`${fq}$S$1`), ''], [null, null, ACCT, ACCT, null, NUM, null]);
-  put(ws, 22, ['Diesel Shortage / Surplus', '', shDFormula, F('ABS(C22*F22)'), '', hasVal(gc.shDslPrice) ? +gc.shDslPrice : F(`${fq}$S$2`), ''], [null, null, ACCT, ACCT, null, NUM, null]);
-  put(ws, 23, ['Add: PO Charge', '', hasVal(gc.shPoQty) ? +gc.shPoQty : 0, hasVal(gc.shPoAmt) ? +gc.shPoAmt : F('G12'), '', '', ''], [null, null, ACCT, ACCT]);
-  // Row 24: BLANK GAP ROW between Shortage/PO Charge and GP Difference
-  put(ws, 25, ['GP Difference', '', F('SUM(C21:C23)'), F('ABS((C21*F21)+(C22*F22)-D23)'), '', '', ''], [null, null, ACCT, ACCT], true, 'FFE2EFDA');
+  const shDPrice = hasVal(gc.shDslPrice) ? +gc.shDslPrice : F(`${fq}$S$2`);
+  const shOFormula = hasVal(gc.shOctQty) ? +gc.shOctQty : (hasVal(gs.octane) ? +gs.octane : F(`${sq}J26`));
+  const shOPrice = hasVal(gc.shOctPrice) ? +gc.shOctPrice : F(`${fq}$S$1`);
+  put(ws, 24, ['Diesel Shortage / Surplus', shDFormula, shDPrice, hasVal(gc.shDslTk) ? +gc.shDslTk : F('-(B24*C24)')], [null, ACCT, NUM, ACCT]);
+  put(ws, 25, ['Octane Shortage / Surplus', shOFormula, shOPrice, hasVal(gc.shOctTk) ? +gc.shOctTk : F('-(B25*C25)')], [null, ACCT, NUM, ACCT]);
+  put(ws, 26, ['Add: PO Charge', hasVal(gc.shPoQty) ? +gc.shPoQty : 0, hasVal(gc.shPoRate) ? +gc.shPoRate : null, hasVal(gc.shPoAmt) ? +gc.shPoAmt : F('G12')], [null, ACCT, NUM, ACCT]);
+  put(ws, 27, ['', hasVal(gc.shTotQty) ? +gc.shTotQty : F('SUM(B24:B26)'), hasVal(gc.shTotRate) ? +gc.shTotRate : null, hasVal(gc.shTotTk) ? +gc.shTotTk : F('SUM(D24:D26)')], [null, ACCT, NUM, ACCT], true, 'FFE2EFDA');
   ws.getColumn(1).width = 28;
+  ws.getColumn(2).width = 16;
+  ws.getColumn(3).width = 16;
+  ws.getColumn(4).width = 18;
   applyPageSetup(ws, { orientation: 'landscape', fitToWidth: 1, fitToHeight: 1 });
 
-  // 7. Balance Sheet
+  // 7. Sell & Profit State (Upper: CSD Filling Station, Lower: Motor Parts Shop)
+  ws = W.sp;
+  const spH = getHeads('sp', S), gq = q(N.g);
+  const spFilter = ['fs', 'mp', 'both'].includes(opts.spFilter) ? opts.spFilter : 'both';
+  const spSuffix = spFilter === 'fs' ? ' (CSD Filling Station)' : spFilter === 'mp' ? ' (Motor Parts Shop)' : '';
+  head(ws, N.sp + spSuffix, spH);
+  const spf = [null, NUM, NUM, NUM];
+  let spR = 5;
+  let fsTotR = 0, fsCogsR = 0, fsGpR = 0;
+  let mpTotR = 0, mpCogsR = 0, mpGpR = 0;
+  const spSec = title => {
+    ws.mergeCells(`A${spR}:D${spR}`);
+    const c = ws.getCell(spR, 1);
+    c.value = title; c.font = { bold: true };
+    c.alignment = { horizontal: 'left', vertical: 'middle' };
+    for (let k = 1; k <= 4; k++) { ws.getCell(spR, k).fill = fill('FFF2F4F8'); ws.getCell(spR, k).border = border; }
+    spR++;
+  };
+  if (spFilter === 'both' || spFilter === 'fs') {
+    spSec('CSD Filling Station');
+    const rOct = spR; put(ws, spR++, ['Octane Sale', F(`${aq}C${aT}`), F(`${sm}$B$3`), F(`${sm}E${aT}`)], spf);
+    const rDsl = spR; put(ws, spR++, ['Diesel Sale', F(`${aq}D${aT}`), F(`${sm}$E$3`), F(`${sm}H${aT}`)], spf);
+    fsTotR = spR; put(ws, spR++, ['Total Sell (Filling Station)', F(`B${rOct}+B${rDsl}`), null, F(`${gq}G15`)], spf, true, 'FFE2EFDA');
+    put(ws, spR++, ['Fuel Cost (Opening + Purchase - Closing)', null, null, F(`${gq}G11`)], spf);
+    put(ws, spR++, ['Add: P/O & BC Charge', null, null, F(`${gq}G12`)], spf);
+    fsCogsR = spR; put(ws, spR++, ['Cost of Goods Sold (COGS)', null, null, F(`${gq}G13`)], spf);
+    fsGpR = spR; put(ws, spR++, ['Gross Profit (CSD Filling Station)', null, null, F(`${gq}G17`)], spf, true, 'FFE2EFDA');
+  }
+  if (spFilter === 'both') spR++;
+  if (spFilter === 'both' || spFilter === 'mp') {
+    spSec('Motor Parts Shop');
+    put(ws, spR++, ['Credit Sell (Bank / Card / Credit)', null, null, F(`SUM(${aq}M${aT}:${aq}Q${aT})`)], spf);
+    put(ws, spR++, ['Cash Sell', null, null, F(`${aq}R${aT}`)], spf);
+    mpTotR = spR; put(ws, spR++, ['Total Sell Taka', null, null, F(`${aq}S${aT}`)], spf, true, 'FFE2EFDA');
+    mpCogsR = spR; put(ws, spR++, ['Cost of Goods Sold', null, null, F(`${sq}I17`)], spf);
+    mpGpR = spR; put(ws, spR++, ['Gross Profit (Motor Parts Shop)', null, null, F(`D${mpTotR}-D${mpCogsR}`)], spf, true, 'FFE2EFDA');
+  }
+  if (spFilter === 'both') {
+    spR++;
+    spSec('Combined Summary (Filling Station + Motor Parts)');
+    put(ws, spR++, ['Total Combined Sell Taka', null, null, F(`D${fsTotR}+D${mpTotR}`)], spf);
+    put(ws, spR++, ['Total Combined Cost of Goods Sold', null, null, F(`D${fsCogsR}+D${mpCogsR}`)], spf);
+    put(ws, spR++, ['Total Combined Gross Profit', null, null, F(`D${fsGpR}+D${mpGpR}`)], spf, true, 'FFE2EFDA');
+  }
+  ws.getColumn(1).width = 42; ws.getColumn(2).width = 16; ws.getColumn(3).width = 14; ws.getColumn(4).width = 20;
+  applyPageSetup(ws, { orientation: 'portrait', fitToWidth: 1, fitToHeight: 1 });
+
+  // 8. Balance Sheet
   ws = W.b;
   const bH = getHeads('b', S);
   head(ws, N.b, bH);
