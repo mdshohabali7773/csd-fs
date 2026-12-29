@@ -123,7 +123,8 @@ const ICON_PATHS = {
   box: '<path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/>',
   cash: '<path d="M21 12V7H5a2 2 0 0 1 0-4h14v4"/><path d="M3 5v14a2 2 0 0 0 2 2h16v-5"/><path d="M18 12a2 2 0 0 0 0 4h4v-4Z"/>',
   camera: '<path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/>',
-  key: '<circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6"/><path d="m15.5 7.5 3 3L22 7l-3-3"/>'
+  key: '<circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6"/><path d="m15.5 7.5 3 3L22 7l-3-3"/>',
+  motorparts: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.93 4.93l2.12 2.12M16.95 16.95l2.12 2.12M2 12h3M19 12h3M4.93 19.07l2.12-2.12M16.95 7.05l2.12-2.12"/><circle cx="12" cy="12" r="7"/>'
 };
 const svgIcon = k => `<svg class="ico" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON_PATHS[k] || ''}</svg>`;
 
@@ -725,7 +726,7 @@ function bindUserMenu() {
   const lo = $('#lo'); if (lo) lo.onclick = logout;
 }
 
-const MENUS = [['dashboard', '▦', 'm_dash'], ['staff', '☺', 'm_staff'], ['purchase', '⛽', 'm_purchase'], ['audit', '✎', 'm_audit'], ['salary', '💰', 'm_salary'], ['letter', '✉', 'm_letter'], ['settings', '⚙', 'm_settings']];
+const MENUS = [['dashboard', '▦', 'm_dash'], ['staff', '☺', 'm_staff'], ['motorparts', '⚙', 'm_motorparts'], ['purchase', '⛽', 'm_purchase'], ['audit', '✎', 'm_audit'], ['salary', '💰', 'm_salary'], ['letter', '✉', 'm_letter'], ['settings', '⚙', 'm_settings']];
 const menuList = () => {
   const role = currentRole();
   const hid = S.menuHidden || [];
@@ -845,20 +846,19 @@ function render() {
     return `<a href="#/cs/${esc(cs.id)}" class="${on}"><i>${svgIcon(ic)}</i><span>${esc(lbl)}</span></a>`;
   }).join('');
 
-  let csLinksInjected = false;
+  let csLinksInjected = false, polInjected = false;
   let navHtml = items.map(m => {
     if (m[0] === 'salary') return salDrop;
     const link = `<a href="#/${m[0]}" class="${m[0] === p && !repTab ? 'on' : ''}"><i>${svgIcon(m[0])}</i>${esc(menuLabel(m[0]))}</a>`;
     if (m[0] === 'settings') { csLinksInjected = true; return csMenuLinks + link; }
-    if (m[0] === 'dashboard' && role === 'view') return link + polDrop;
-    if (m[0] === 'staff') return link + polDrop;
+    if (m[0] === 'dashboard' && role === 'view') { polInjected = true; return link + polDrop; }
+    if (m[0] === 'motorparts') { polInjected = true; return link + polDrop; }
+    if (m[0] === 'purchase' && !polInjected) { polInjected = true; return polDrop + link; }
     return link;
   }).join('');
 
   if (!csLinksInjected && csMenuLinks) navHtml += csMenuLinks;
-  if (role === 'view' && !navHtml.includes('polToggle')) {
-    navHtml += polDrop;
-  }
+  if (!polInjected) navHtml += polDrop;
 
   const bannerHtml = (ME && ME.role === 'admin' && VIEW_AS_ROLE !== 'admin') ? `<div class="view-as-banner">
     <span>${em('👁️ ')}${lang === 'bn' ? `বর্তমানে <b>${esc(trRole(VIEW_AS_ROLE))}</b> ভিউ মোডে দেখছেন (অ্যাডমিন প্রিভিউ)।` : `Viewing app as <b>${esc(trRole(VIEW_AS_ROLE))}</b> (Admin Preview).`}</span>
@@ -912,7 +912,7 @@ function render() {
     pgSalary(targetElem, salSec || 'fs').catch(e => { targetElem.innerHTML = `<div class="card bad">${esc(e.message)}</div>`; });
     return;
   }
-  const pg = { dashboard: pgDash, purchase: pgPurchase, audit: pgAudit, salary: pgSalary, reports: pgReports, staff: pgStaff, letter: pgLetter, settings: pgSettings }[p];
+  const pg = { dashboard: pgDash, motorparts: pgMotorParts, purchase: pgPurchase, audit: pgAudit, salary: pgSalary, reports: pgReports, staff: pgStaff, letter: pgLetter, settings: pgSettings }[p];
   pg(targetElem).catch(e => { targetElem.innerHTML = `<div class="card bad">${esc(e.message)}</div>`; });
 }
 window.addEventListener('hashchange', async () => { await flushSave(); closeModal(); render(); });
@@ -1155,16 +1155,35 @@ const KPI_FS = [
 const KPI_MP = [
   ['parts', 'c_mp_sell', 'tk_unit', '#84cc16'],
   ['motorCogs', 'c_mp_cogs', 'tk_unit', '#f97316'],
-  ['motorGross', 'c_mp_gross', 'tk_unit', '#10b981']
+  ['motorGross', 'c_mp_gross', 'tk_unit', '#10b981'],
+  ['motorExp', 'c_mp_exp', 'tk_unit', '#ef4444']
 ];
-const KPI = [...KPI_FS, ...KPI_MP];
+const KPI_MP_STOCK = [
+  ['mpOpen', 'mp_open_stock', 'tk_unit', '#1e3a8a'],
+  ['mpPur', 'mp_pur_val', 'tk_unit', '#2563eb'],
+  ['mpTotStock', 'mp_tot_stock', 'tk_unit', '#0284c7'],
+  ['mpSale', 'tsale', 'tk_unit', '#0ea5e9'],
+  ['mpClose', 'mp_close_stock', 'tk_unit', '#1d4ed8']
+];
+const KPI = [...KPI_FS, ...KPI_MP, ...KPI_MP_STOCK];
 const DS = { mode: 'daily', ym: curYM(), year: new Date().getFullYear(), from: curYM() + '-01', to: todayStr(), key: 'fuelTk' };
 const periodM = (from, to) => api(`period?from=${from}&to=${to}`).then(r => r.M);
 async function dashData() {
   const key = KPI.some(x => x[0] === DS.key) ? DS.key : 'fuelTk';
   if (DS.mode === 'monthly') {
     const cs = await Promise.all(Array.from({ length: 12 }, async (_, i) => { const ym = DS.year + '-' + String(i + 1).padStart(2, '0'), f = ym + '-01', e = ym + '-' + lastDay(ym); return Calc.compute(await periodM(f, e), { from: f, to: e }); }));
-    return { t: Calc.addT(cs.map(c => c.t)), series: cs.map((c, i) => [lang === 'bn' ? BN_MONTHS_SHORT[i] : new Date(2000, i, 1).toLocaleString('en-US', { month: 'short' }), c.t[key]]) };
+    const t = Calc.addT(cs.map(c => c.t));
+    const activeMp = cs.filter(c => c.t.mpOpen || c.t.mpPur || c.t.mpSale || c.t.mpClose);
+    if (activeMp.length) {
+      t.mpOpen = activeMp[0].t.mpOpen;
+      t.mpPur = cs.reduce((a, c) => a + (Number(c.t.mpPur) || 0), 0);
+      t.mpSale = cs.reduce((a, c) => a + (Number(c.t.mpSale) || 0), 0);
+      t.mpTotStock = activeMp.length === 1 ? activeMp[0].t.mpTotStock : (t.mpOpen + t.mpPur);
+      t.mpClose = activeMp[activeMp.length - 1].t.mpClose;
+    } else {
+      t.mpOpen = 0; t.mpPur = 0; t.mpTotStock = 0; t.mpSale = 0; t.mpClose = 0;
+    }
+    return { t, series: cs.map((c, i) => [lang === 'bn' ? BN_MONTHS_SHORT[i] : new Date(2000, i, 1).toLocaleString('en-US', { month: 'short' }), c.t[key]]) };
   }
   const from = DS.mode === 'daily' ? DS.ym + '-01' : DS.from, to = DS.mode === 'daily' ? DS.ym + '-' + lastDay(DS.ym) : DS.to;
   if (!from || !to || from > to) throw new Error('Bad range');
@@ -1218,10 +1237,14 @@ async function pgDash() {
     <div class="dash-sec mt">
       <div class="dash-sec-h"><span class="dash-dot" style="--c:#84cc16"></span><h3>${esc(t('dash_mp_title'))}</h3></div>
       <div class="kpis">${KPI_MP.map(cardBtn).join('')}</div>
+    </div>
+    <div class="dash-sec dash-mp-stock mt">
+      <div class="dash-sec-h"><span class="dash-dot" style="--c:#1e3a8a"></span><h3>${esc(t('dash_mp_stock_title'))}</h3></div>
+      <div class="kpis kpis-5">${KPI_MP_STOCK.map(cardBtn).join('')}</div>
     </div>`;
   $$('.kpi').forEach(b => b.onclick = () => { DS.key = b.dataset.k; pgDash(); });
   const cur = KPI.find(x => x[0] === DS.key) || KPI_FS[0];
-  const secTag = KPI_MP.some(x => x[0] === cur[0]) ? t('dash_mp_title') : t('dash_fs_title');
+  const secTag = KPI_MP_STOCK.some(x => x[0] === cur[0]) ? t('dash_mp_stock_title') : KPI_MP.some(x => x[0] === cur[0]) ? t('dash_mp_title') : t('dash_fs_title');
   $('#ct').textContent = `${t('graph_of')} ${secTag} — ${t(cur[1])} (${t(DS.mode)})`;
   $('#cg').innerHTML = barChart(d.series);
 }
@@ -1554,6 +1577,234 @@ async function pgAudit() {
   bindMonth(pgAudit); aRefresh();
   $('#at').addEventListener('input', e => { const d = e.target.dataset.d; if (!d) return; const k = e.target.dataset.k; MD.sales[d] = MD.sales[d] || {}; MD.sales[d][k] = k === 'rmk' ? e.target.value : e.target.dataset.tk ? parseTk(e.target.value) : (e.target.value === '' ? '' : +e.target.value); aRefresh(); touch(); });
   bindExportBtns('a');
+}
+
+/* ===== MOTOR PARTS DAILY SALE & PROFIT REPORT ===== */
+const MP_SALE_KEYS = [['mTbl', 'TBL'], ['mEbl', 'EBL'], ['mCity', 'City'], ['mBq', 'Bangla QR'], ['mCredit', 'Credit'], ['mCash', 'Cash']];
+const mpFmtDate = d => {
+  if (!d || !/^\d{4}-\d{2}-\d{2}$/.test(String(d))) return String(d || '');
+  const [yy, mm, dd] = String(d).split('-').map(Number);
+  const mon = new Date(Date.UTC(yy, mm - 1, 1)).toLocaleString('en-US', { month: 'short', timeZone: 'UTC' });
+  return `${dd}-${mon}-${String(yy).slice(2)}`;
+};
+const mpShortPeriod = period => {
+  if (typeof period === 'string' && /^\d{4}-\d{2}$/.test(period)) {
+    const [yy, mm] = period.split('-').map(Number);
+    const mon = new Date(Date.UTC(yy, mm - 1, 1)).toLocaleString('en-US', { month: 'short', timeZone: 'UTC' });
+    return `${mon} ${yy}`;
+  }
+  return periodLabel(period);
+};
+function mpTotalsCalc(M, ds) {
+  const sales = (M && M.sales) || {};
+  const sums = { mTbl: 0, mEbl: 0, mCity: 0, mBq: 0, mCredit: 0, mCash: 0, totalSale: 0, mCogs: 0, profit: 0 };
+  let hasDailyCogs = false;
+  ds.forEach(d => {
+    const s = sales[d] || {};
+    const rowSale = n(s.mTbl) + n(s.mEbl) + n(s.mCity) + n(s.mBq) + n(s.mCredit) + n(s.mCash);
+    const rowCogs = n(s.mCogs);
+    if (s.mCogs !== undefined && s.mCogs !== null && s.mCogs !== '') hasDailyCogs = true;
+    MP_SALE_KEYS.forEach(([k]) => sums[k] += n(s[k]));
+    sums.totalSale += rowSale;
+    sums.mCogs += rowCogs;
+    sums.profit += (rowSale - rowCogs);
+  });
+  const effCogs = hasDailyCogs ? sums.mCogs : n(M && M.motorCogs);
+  const exp = n(M && M.motorExp);
+  const gross = sums.totalSale - effCogs;
+  const net = gross - exp;
+  const stock = Calc.motorStockSummary(M, sums.totalSale);
+  return { sums, effCogs, hasDailyCogs, exp, gross, net, stock };
+}
+function renderMotorPartsViewHtml(M, period, editable) {
+  const ds = Calc.dates(period), D = ds.length || 1, sales = (M && M.sales) || {};
+  const H = Calc.getHeads('mp', S, lang);
+  const disA = editable ? '' : 'disabled';
+  const tt = mpTotalsCalc(M, ds);
+  const rowsHtml = ds.map((d, i) => {
+    const s = sales[d] || {};
+    const rowSale = n(s.mTbl) + n(s.mEbl) + n(s.mCity) + n(s.mBq) + n(s.mCredit) + n(s.mCash);
+    const rowCogs = n(s.mCogs);
+    const rowProf = rowSale - rowCogs;
+    const saleCells = MP_SALE_KEYS.map(([k]) => editable
+      ? `<td><input type="text" inputmode="decimal" data-tk="1" data-mp-d="${d}" data-mp-k="${k}" value="${esc(tkVal(s[k]))}" style="text-align:right;min-width:82px" ${disA}></td>`
+      : `<td class="n">${s[k] !== undefined && s[k] !== '' && s[k] !== null ? fm(n(s[k])) : ''}</td>`).join('');
+    const cogsCell = editable
+      ? `<td><input type="text" inputmode="decimal" data-tk="1" data-mp-d="${d}" data-mp-k="mCogs" value="${esc(tkVal(s.mCogs))}" style="text-align:right;min-width:95px;color:#0000cc;font-weight:600" ${disA}></td>`
+      : `<td class="n mp-blue">${fm(rowCogs)}</td>`;
+    const rmkCell = editable
+      ? `<td><input class="w" data-mp-d="${d}" data-mp-k="mRmk" value="${esc(s.mRmk || '')}" ${disA}></td>`
+      : `<td>${esc(s.mRmk || '')}</td>`;
+    return `<tr>
+      <td style="text-align:center">${fi(i + 1)}</td>
+      <td style="text-align:center">${esc(mpFmtDate(d))}</td>
+      ${saleCells}
+      <td class="calc n mp-blue" data-mpc="tot:${d}">${fm(rowSale)}</td>
+      ${cogsCell}
+      <td class="calc n mp-blue" data-mpc="prof:${d}">${fm(rowProf)}</td>
+      ${rmkCell}
+    </tr>`;
+  }).join('');
+  const totRow = `<tr class="tot"><td colspan="2" style="text-align:center">${t('total')}</td>
+    ${MP_SALE_KEYS.map(([k]) => `<td class="n" data-mpt="${k}">${fm(tt.sums[k])}</td>`).join('')}
+    <td class="n" data-mpt="totalSale">${fm(tt.sums.totalSale)}</td>
+    <td class="n mp-blue" data-mpt="mCogs">${fm(tt.sums.mCogs)}</td>
+    <td class="n mp-blue" data-mpt="profit">${fm(tt.sums.profit)}</td>
+    <td></td></tr>`;
+  const avgRow = `<tr class="tot mp-avg"><td colspan="2" style="text-align:center">${t('avg')}</td>
+    ${MP_SALE_KEYS.map(([k]) => `<td class="n" data-mpa="${k}">${fm(tt.sums[k] / D)}</td>`).join('')}
+    <td class="n" data-mpa="totalSale">${fm(tt.sums.totalSale / D)}</td>
+    <td class="n" data-mpa="mCogs">${fm(tt.sums.mCogs / D)}</td>
+    <td class="n" data-mpa="profit">${fm(tt.sums.profit / D)}</td>
+    <td></td></tr>`;
+  const expCell = editable
+    ? `<td class="${M.motorExp ? 'hi' : ''}" style="padding:2px 6px"><input type="text" inputmode="decimal" data-tk="1" data-mp-exp="1" value="${M.motorExp !== undefined && M.motorExp !== null && M.motorExp !== '' && n(M.motorExp) !== 0 ? esc(tkVal(M.motorExp)) : ''}" placeholder="0.00" style="text-align:right;font-weight:700;min-width:110px"></td>`
+    : `<td class="n">${fm(tt.exp)}</td>`;
+
+  const stk = tt.stock;
+  const ms = (M && M.mpStock) || {};
+  const stkInp = (key, dispVal, isAutoZero) => {
+    const ov = stk.overridden[key];
+    const showVal = (isAutoZero && !ov && n(dispVal) === 0) ? '' : tkVal(dispVal);
+    return editable
+      ? `<td class="mp-stk-cell ${ov ? 'mp-stk-ov' : ''}"><input type="text" inputmode="decimal" data-tk="1" data-mp-stk="${key}" value="${esc(showVal)}" placeholder="0.00" ${disA}></td>`
+      : `<td class="n">${fm(n(dispVal))}</td>`;
+  };
+  return `<div class="tw"><table id="mpTbl" class="mp-tbl">
+    <thead>
+      <tr>
+        <th colspan="2" class="mp-gh">${lang === 'bn' ? 'তথ্য' : 'Info'}</th>
+        <th colspan="7" class="mp-gh g-ps">${esc(t('ps'))}</th>
+        <th rowspan="2" class="mp-gh">${esc(H[9])}</th>
+        <th rowspan="2" class="mp-gh">${esc(H[10])}</th>
+        <th rowspan="2" class="mp-gh">${esc(H[11])}</th>
+      </tr>
+      <tr>
+        <th>${esc(H[0])}</th><th>${esc(H[1])}</th>
+        <th>${esc(H[2])}</th><th>${esc(H[3])}</th><th>${esc(H[4])}</th><th>${esc(H[5])}</th><th>${esc(H[6])}</th><th>${esc(H[7])}</th><th>${esc(H[8])}</th>
+      </tr>
+      <tr class="sub-k"><th></th><th></th><th>A</th><th>B</th><th>C</th><th>D</th><th>E</th><th>F</th><th>G=A+B+C+D+E+F</th><th>H</th><th>I=G-H</th><th>J</th></tr>
+    </thead>
+    <tbody>${rowsHtml}${totRow}${avgRow}</tbody>
+  </table></div>
+  <div class="mp-sum-wrap">
+    <div class="mp-sum-card mp-sum-profit">
+      <div class="mp-sum-title">${esc(t('mp_summary'))}</div>
+      <table class="mp-sum-tbl">
+        <tbody>
+          <tr><td>${esc(t('tsale'))}</td><td class="mp-eq">=</td><td class="n" data-mps="totalSale">${fm(tt.sums.totalSale)}</td></tr>
+          <tr><td>${esc(t('mp_cogs'))}</td><td class="mp-eq">=</td><td class="n" data-mps="cogs">${fm(tt.effCogs)}</td></tr>
+          <tr class="mp-sub-tot"><td>${esc(t('c_mp_gross'))}</td><td class="mp-eq">=</td><td class="n" data-mps="gross">${fm(tt.gross)}</td></tr>
+          <tr><td>${esc(t('mp_expenditure'))}</td><td class="mp-eq">=</td>${expCell}</tr>
+          <tr class="tot"><td>${esc(t('mp_net_profit'))}</td><td class="mp-eq">=</td><td class="n" data-mps="net">${fm(tt.net)}</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="mp-sum-card mp-sum-stock">
+      <div class="mp-sum-title">${esc(t('mp_stock_summary'))}</div>
+      <table class="mp-sum-tbl">
+        <tbody>
+          <tr><td>${esc(t('mp_open_stock'))}</td><td class="mp-eq">=</td>${stkInp('opening', stk.opening, true)}</tr>
+          <tr><td>${esc(t('mp_pur_val'))}</td><td class="mp-eq">=</td>${stkInp('purchases', stk.purchases, true)}</tr>
+          <tr class="mp-sub-tot"><td>${esc(t('mp_tot_stock'))}</td><td class="mp-eq">=</td>${stkInp('totalStock', stk.totalStock, false)}</tr>
+          <tr><td>${esc(t('tsale'))}</td><td class="mp-eq">=</td>${stkInp('totalSale', stk.sale, false)}</tr>
+          <tr class="tot"><td>${esc(t('mp_close_stock'))}</td><td class="mp-eq">=</td>${stkInp('closing', stk.closing, false)}</tr>
+        </tbody>
+      </table>
+    </div>
+  </div>`;
+}
+function bindMotorPartsEvents(root, period) {
+  const ds = Calc.dates(period), D = ds.length || 1;
+  const refresh = () => {
+    const tt = mpTotalsCalc(MD, ds);
+    ds.forEach(d => {
+      const s = MD.sales[d] || {};
+      const rowSale = n(s.mTbl) + n(s.mEbl) + n(s.mCity) + n(s.mBq) + n(s.mCredit) + n(s.mCash);
+      const rowProf = rowSale - n(s.mCogs);
+      const te = $(`[data-mpc="tot:${d}"]`, root); if (te) te.textContent = fm(rowSale);
+      const pe = $(`[data-mpc="prof:${d}"]`, root); if (pe) pe.textContent = fm(rowProf);
+    });
+    MP_SALE_KEYS.forEach(([k]) => {
+      const tEl = $(`[data-mpt="${k}"]`, root); if (tEl) tEl.textContent = fm(tt.sums[k]);
+      const aEl = $(`[data-mpa="${k}"]`, root); if (aEl) aEl.textContent = fm(tt.sums[k] / D);
+    });
+    [['totalSale', tt.sums.totalSale], ['mCogs', tt.sums.mCogs], ['profit', tt.sums.profit]].forEach(([k, val]) => {
+      const tEl = $(`[data-mpt="${k}"]`, root); if (tEl) tEl.textContent = fm(val);
+      const aEl = $(`[data-mpa="${k}"]`, root); if (aEl) aEl.textContent = fm(val / D);
+    });
+    const s1 = $('[data-mps="totalSale"]', root); if (s1) s1.textContent = fm(tt.sums.totalSale);
+    const s2 = $('[data-mps="cogs"]', root); if (s2) s2.textContent = fm(tt.effCogs);
+    const s3 = $('[data-mps="gross"]', root); if (s3) s3.textContent = fm(tt.gross);
+    const s4 = $('[data-mps="net"]', root); if (s4) s4.textContent = fm(tt.net);
+    // Keep MD.motorCogs synced when daily COGS entries exist so Stock Report / Dashboard / SP stay in sync
+    if (tt.hasDailyCogs) {
+      MD.motorCogs = tt.sums.mCogs;
+      const topMc = $('[data-path="motorCogs"]');
+      if (topMc) topMc.value = tkVal(tt.sums.mCogs);
+    }
+    // Live-sync Stock Summary auto fields & MD.motorClosing
+    const stk = tt.stock;
+    MD.motorClosing = stk.closing;
+    const setStkIfNotOv = (k, val) => {
+      const inp = $(`[data-mp-stk="${k}"]`, root);
+      if (inp && !stk.overridden[k] && document.activeElement !== inp) inp.value = tkVal(val);
+    };
+    setStkIfNotOv('totalStock', stk.totalStock);
+    setStkIfNotOv('totalSale', stk.sale);
+    setStkIfNotOv('closing', stk.closing);
+  };
+  const tbl = $('#mpTbl', root);
+  if (tbl) tbl.addEventListener('input', e => {
+    const d = e.target.dataset.mpD, k = e.target.dataset.mpK;
+    if (!d || !k) return;
+    MD.sales[d] = MD.sales[d] || {};
+    MD.sales[d][k] = k === 'mRmk' ? e.target.value : (e.target.value === '' ? '' : parseTk(e.target.value));
+    refresh();
+    touch();
+  });
+  const expIn = $('[data-mp-exp]', root);
+  if (expIn) expIn.addEventListener('input', e => {
+    MD.motorExp = e.target.value === '' ? 0 : (parseTk(e.target.value) || 0);
+    if (e.target.parentElement) e.target.parentElement.classList.toggle('hi', n(MD.motorExp) !== 0);
+    refresh();
+    touch();
+  });
+  $$('[data-mp-stk]', root).forEach(inp => {
+    inp.addEventListener('input', e => {
+      const k = e.target.dataset.mpStk;
+      MD.mpStock = MD.mpStock || {};
+      const raw = e.target.value.trim();
+      MD.mpStock[k] = raw === '' ? '' : parseTk(raw);
+      if (e.target.parentElement) e.target.parentElement.classList.toggle('mp-stk-ov', raw !== '');
+      refresh();
+      touch();
+    });
+    inp.addEventListener('blur', e => {
+      const k = e.target.dataset.mpStk;
+      if (e.target.value.trim() === '' && ['totalStock', 'totalSale', 'closing'].includes(k)) {
+        const stk = Calc.motorStockSummary(MD, mpTotalsCalc(MD, ds).sums.totalSale);
+        e.target.value = tkVal(stk[k]);
+      }
+    });
+  });
+}
+async function pgMotorParts(targetEl) {
+  if (!MD || MDym !== YM) await loadMonth(YM);
+  const v = targetEl || $('#viewIn') || $('#view');
+  const ed = canEdit();
+  v.innerHTML = monthBar(`<div class="fit">${exportBtns()}</div>`) +
+    `<div class="card mp-head-card" style="margin-bottom:12px;padding:12px 16px;text-align:center">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:12px">
+        ${S.parentLogo ? `<img src="${esc(S.parentLogo)}" style="height:40px;object-fit:contain">` : `<span style="width:40px"></span>`}
+        <div><b style="font-size:15px">${esc(S.company || 'CSD Filling Station')}</b><div class="muted" style="font-size:13px;font-weight:700;text-decoration:underline">${esc(t('mp_title'))} (${esc(mpShortPeriod(YM))})</div></div>
+        ${S.logo ? `<img src="${esc(S.logo)}" style="height:40px;object-fit:contain">` : `<span style="width:40px"></span>`}
+      </div>
+    </div>
+    <div id="mpWrap">${renderMotorPartsViewHtml(MD, YM, ed)}</div>`;
+  bindMonth(() => pgMotorParts(v));
+  if (ed) bindMotorPartsEvents($('#mpWrap', v), YM);
+  bindExportBtns('mp', false);
 }
 
 /* ===== REPORTS (8 sheets + Custom POL Sheets) ===== */
@@ -1895,6 +2146,78 @@ function buildSheetExportHtml(model, k, pl, spFilterOverride) {
   const keepCols = k === 'p' ? H.map((_, idx) => idx).filter(idx => idx < 14) : null;
   const fmtAcct = v => { const x = +v || 0; if (Math.abs(x) < 0.005) return '-'; return x < 0 ? `(${fm(Math.abs(x))})` : fm(x); };
 
+  if (k === 'mp') {
+    const Hmp = Calc.getHeads('mp', S, lang);
+    const shortP = typeof pl === 'string' ? pl : '';
+    const sum = m.summary || {};
+    const fmtBlank = v => (v === '' || v === null || v === undefined) ? '' : fm(n(v));
+    const headRow = `<thead>
+      <tr>
+        <th colspan="2">${lang === 'bn' ? 'তথ্য' : 'Info'}</th>
+        <th colspan="7" class="g-ps">${esc(t('ps'))}</th>
+        <th rowspan="2">${esc(Hmp[9])}</th>
+        <th rowspan="2">${esc(Hmp[10])}</th>
+        <th rowspan="2">${esc(Hmp[11])}</th>
+      </tr>
+      <tr>
+        <th>${esc(Hmp[0])}</th><th>${esc(Hmp[1])}</th>
+        <th>${esc(Hmp[2])}</th><th>${esc(Hmp[3])}</th><th>${esc(Hmp[4])}</th><th>${esc(Hmp[5])}</th><th>${esc(Hmp[6])}</th><th>${esc(Hmp[7])}</th><th>${esc(Hmp[8])}</th>
+      </tr>
+      <tr class="sub-k"><th></th><th></th><th>A</th><th>B</th><th>C</th><th>D</th><th>E</th><th>F</th><th>G=A+B+C+D+E+F</th><th>H</th><th>I=G-H</th><th>J</th></tr>
+    </thead>`;
+    const bodyRows = m.rows.map(r => `<tr>
+      <td style="text-align:center">${fi(r.c[0])}</td>
+      <td style="text-align:center">${esc(mpFmtDate(r.c[1]))}</td>
+      <td style="text-align:right">${fmtBlank(r.c[2])}</td>
+      <td style="text-align:right">${fmtBlank(r.c[3])}</td>
+      <td style="text-align:right">${fmtBlank(r.c[4])}</td>
+      <td style="text-align:right">${fmtBlank(r.c[5])}</td>
+      <td style="text-align:right">${fmtBlank(r.c[6])}</td>
+      <td style="text-align:right">${fmtBlank(r.c[7])}</td>
+      <td style="text-align:right;color:#0000cc;font-weight:700">${fm(n(r.c[8]))}</td>
+      <td style="text-align:right;color:#0000cc;font-weight:700">${fm(n(r.c[9]))}</td>
+      <td style="text-align:right;color:#0000cc;font-weight:700">${fm(n(r.c[10]))}</td>
+      <td>${esc(r.c[11] || '')}</td>
+    </tr>`).join('');
+    const footRows = (m.foot || []).map((r, fiIdx) => `<tr class="tot"><td colspan="2" style="text-align:center">${esc(fiIdx === 0 ? t('total') : t('avg'))}</td>${r.c.slice(2, 11).map((v, ci) => `<td style="text-align:right${fiIdx === 0 && (ci === 7 || ci === 8) ? ';color:#0000cc' : ''}">${fm(n(v))}</td>`).join('')}<td></td></tr>`).join('');
+    const stk = m.stockSummary || { opening: 0, purchases: 0, totalStock: 0, sale: n(sum.totalSale), closing: 0 };
+    const sumHtml = `<div class="mp-sum-wrap" style="display:flex;justify-content:center;align-items:stretch;gap:18px;margin-top:16px">
+      <div class="mp-sum-card mp-sum-profit" style="width:320px;border:2.5px solid #0f5132;overflow:hidden">
+        <div class="mp-sum-title" style="text-align:center;text-decoration:underline;font-weight:900;font-size:12px;background:#0f5132;color:#fff;padding:6px 8px">${esc(t('mp_summary'))}</div>
+        <table class="mp-sum-tbl" style="width:100%;border-collapse:collapse">
+          <tbody>
+            <tr><td style="text-align:left;font-weight:700;border:1px solid #0f5132;padding:5px 8px">${esc(t('tsale'))}</td><td style="text-align:center;width:26px;font-weight:900;color:#0f5132;border:1px solid #0f5132">=</td><td style="text-align:right;font-weight:800;border:1px solid #0f5132;padding:5px 8px">${fm(n(sum.totalSale))}</td></tr>
+            <tr><td style="text-align:left;font-weight:700;border:1px solid #0f5132;padding:5px 8px">${esc(t('mp_cogs'))}</td><td style="text-align:center;font-weight:900;color:#0f5132;border:1px solid #0f5132">=</td><td style="text-align:right;font-weight:800;border:1px solid #0f5132;padding:5px 8px">${fm(n(sum.cogs))}</td></tr>
+            <tr class="mp-sub-tot" style="background:#e7f3ec"><td style="text-align:left;font-weight:800;border:1px solid #0f5132;padding:5px 8px">${esc(t('c_mp_gross'))}</td><td style="text-align:center;font-weight:900;color:#0f5132;border:1px solid #0f5132">=</td><td style="text-align:right;font-weight:800;border:1px solid #0f5132;padding:5px 8px">${fm(n(sum.grossProfit))}</td></tr>
+            <tr><td style="text-align:left;font-weight:700;border:1px solid #0f5132;padding:5px 8px">${esc(t('mp_expenditure'))}</td><td style="text-align:center;font-weight:900;color:#0f5132;border:1px solid #0f5132">=</td><td style="text-align:right;font-weight:800;border:1px solid #0f5132;padding:5px 8px">${fm(n(sum.expenditure))}</td></tr>
+            <tr class="tot" style="background:#bbf7d0"><td style="text-align:left;font-weight:900;border:1.5px solid #0f5132;padding:5px 8px">${esc(t('mp_net_profit'))}</td><td style="text-align:center;font-weight:900;color:#0f5132;border:1.5px solid #0f5132">=</td><td style="text-align:right;font-weight:900;border:1.5px solid #0f5132;padding:5px 8px">${fm(n(sum.netProfit))}</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="mp-sum-card mp-sum-stock" style="width:320px;border:2.5px solid #1e3a8a;overflow:hidden">
+        <div class="mp-sum-title" style="text-align:center;text-decoration:underline;font-weight:900;font-size:12px;background:#1e3a8a;color:#fff;padding:6px 8px">${esc(t('mp_stock_summary'))}</div>
+        <table class="mp-sum-tbl" style="width:100%;border-collapse:collapse">
+          <tbody>
+            <tr><td style="text-align:left;font-weight:700;border:1px solid #1e3a8a;padding:5px 8px">${esc(t('mp_open_stock'))}</td><td style="text-align:center;width:26px;font-weight:900;color:#1e3a8a;border:1px solid #1e3a8a">=</td><td style="text-align:right;font-weight:800;border:1px solid #1e3a8a;padding:5px 8px">${fm(n(stk.opening))}</td></tr>
+            <tr><td style="text-align:left;font-weight:700;border:1px solid #1e3a8a;padding:5px 8px">${esc(t('mp_pur_val'))}</td><td style="text-align:center;font-weight:900;color:#1e3a8a;border:1px solid #1e3a8a">=</td><td style="text-align:right;font-weight:800;border:1px solid #1e3a8a;padding:5px 8px">${fm(n(stk.purchases))}</td></tr>
+            <tr class="mp-sub-tot" style="background:#dbeafe"><td style="text-align:left;font-weight:800;border:1px solid #1e3a8a;padding:5px 8px">${esc(t('mp_tot_stock'))}</td><td style="text-align:center;font-weight:900;color:#1e3a8a;border:1px solid #1e3a8a">=</td><td style="text-align:right;font-weight:800;border:1px solid #1e3a8a;padding:5px 8px">${fm(n(stk.totalStock))}</td></tr>
+            <tr><td style="text-align:left;font-weight:700;border:1px solid #1e3a8a;padding:5px 8px">${esc(t('tsale'))}</td><td style="text-align:center;font-weight:900;color:#1e3a8a;border:1px solid #1e3a8a">=</td><td style="text-align:right;font-weight:800;border:1px solid #1e3a8a;padding:5px 8px">${fm(n(stk.sale))}</td></tr>
+            <tr class="tot" style="background:#bfdbfe"><td style="text-align:left;font-weight:900;border:1.5px solid #1e3a8a;padding:5px 8px">${esc(t('mp_close_stock'))}</td><td style="text-align:center;font-weight:900;color:#1e3a8a;border:1.5px solid #1e3a8a">=</td><td style="text-align:right;font-weight:900;border:1.5px solid #1e3a8a;padding:5px 8px">${fm(n(stk.closing))}</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>`;
+    return `<section class="ps">
+      <div class="mp-print-hd" style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:6px">
+        ${S.parentLogo ? `<img src="${esc(S.parentLogo)}" style="height:40px;object-fit:contain">` : `<span style="width:40px"></span>`}
+        <div style="text-align:center"><b class="p-comp" style="font-size:15px;text-decoration:underline">${esc(S.company || 'CSD FILLING STATION')}</b><h2 class="p-title" style="margin:2px 0 0;font-size:13px;text-decoration:underline">${esc(t('mp_title'))} (${esc(shortP)})</h2></div>
+        ${S.logo ? `<img src="${esc(S.logo)}" style="height:40px;object-fit:contain">` : `<span style="width:40px"></span>`}
+      </div>
+      <table>${headRow}<tbody>${bodyRows}${footRows}</tbody></table>
+      ${sumHtml}
+    </section>`;
+  }
+
   if (k === 'sp') {
     const flt = spFilterOverride || RP.spFilter || 'both';
     const showFs = flt === 'both' || flt === 'fs';
@@ -2046,6 +2369,7 @@ function doPrint(keys, st) {
   const model = EXC.model, pl = periodLabel(EXC.period);
   const html = keys.map(k => {
     if (k === 'sp') return buildSheetExportHtml(model, 'sp', pl, RP.spFilter || 'both');
+    if (k === 'mp') return buildSheetExportHtml(model, 'mp', pl);
     const H = Calc.getHeads(k, S), keep = H.map((_, i) => i).filter(i => !st[k].hc.has(i)), m = model[k];
     const tr = (c, tag = 'td', idxs = keep) => `<tr>${idxs.map(i => { const v = c[i]; return tag === 'th' ? `<th>${esc(v)}</th>` : `<td style="${typeof v === 'number' ? 'text-align:right' : ''}">${typeof v === 'number' ? (i === 0 && k !== 'g' && k !== 's' && k !== 'b' ? v : fm(v)) : esc(v)}</td>`; }).join('')}</tr>`;
     const fmtAcct = v => { const x = +v || 0; if (Math.abs(x) < 0.005) return '-'; return x < 0 ? `(${fm(Math.abs(x))})` : fm(x); };
@@ -2997,7 +3321,7 @@ function settingsMaster(sb, saveBtn) {
     ...MENUS.map(m => {
       const k = m[0];
       const isVisible = !hid.has(k);
-      const reqRole = rm[k] || (k === 'settings' ? 'admin' : (['purchase', 'audit', 'salary', 'staff', 'letter'].includes(k) ? 'moderator' : 'view'));
+      const reqRole = rm[k] || (k === 'settings' ? 'admin' : (['purchase', 'audit', 'motorparts', 'salary', 'staff', 'letter'].includes(k) ? 'moderator' : 'view'));
       return `<tr>
         <td><b>${t(m[2])}</b></td>
         <td><label class="chk"><input type="checkbox" data-hm="${k}" ${isVisible ? 'checked' : ''}><span>${isVisible ? 'Visible' : 'Hidden'}</span></label></td>

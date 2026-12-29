@@ -4,7 +4,7 @@
 })(typeof self !== 'undefined' ? self : this, function () {
   const n = v => Number(v) || 0;
   const hasVal = v => v !== undefined && v !== null && v !== '';
-  const SKIP = ['rmk', 'man', 'mo', 'md', '_r'];
+  const SKIP = ['rmk', 'mRmk', 'man', 'mo', 'md', '_r'];
 
   function dates(period) {
     let a, b;
@@ -39,7 +39,7 @@
     };
   }
 
-  const KEYS = ['purchase', 'cash', 'credit', 'gross', 'fuelCash', 'fuelCredit', 'fuelGross', 'fuelNet', 'fuelLtr', 'fuelTk', 'octLtr', 'octTk', 'dslLtr', 'dslTk', 'parts', 'motorCogs', 'motorGross', 'net', 'revenue', 'dataDays', 'days'];
+  const KEYS = ['purchase', 'cash', 'credit', 'gross', 'fuelCash', 'fuelCredit', 'fuelGross', 'fuelNet', 'fuelLtr', 'fuelTk', 'octLtr', 'octTk', 'dslLtr', 'dslTk', 'parts', 'motorCogs', 'motorGross', 'motorExp', 'motorNet', 'mpOpen', 'mpPur', 'mpTotStock', 'mpSale', 'mpClose', 'net', 'revenue', 'dataDays', 'days'];
   function addT(list) {
     const t = {}; KEYS.forEach(k => t[k] = list.reduce((a, x) => a + n(x[k]), 0));
     t.avg = t.revenue / (t.dataDays || 1);
@@ -47,15 +47,68 @@
     return t;
   }
 
+  function motorPartsMeta(M, ds) {
+    const sales = M.sales || {};
+    let dailyCogsSum = 0, hasDailyCogs = false;
+    ds.forEach(d => {
+      const s = sales[d] || {};
+      if (hasVal(s.mCogs) && s.mCogs !== '') {
+        hasDailyCogs = true;
+        dailyCogsSum += n(s.mCogs);
+      }
+    });
+    const cogs = hasDailyCogs ? dailyCogsSum : n(M.motorCogs);
+    const exp = n(M.motorExp);
+    return { cogs, hasDailyCogs, dailyCogsSum, exp };
+  }
+
+  function motorStockSummary(M, totalSale) {
+    const ms = (M && M.mpStock) || {};
+    const hasOv = k => hasVal(ms[k]) && ms[k] !== '';
+    const autoSale = n(totalSale);
+    const opening = hasOv('opening') ? n(ms.opening) : n(M && M._prevMpClosing);
+    const purchases = hasOv('purchases') ? n(ms.purchases) : 0;
+    const autoTotalStock = opening + purchases;
+    const totalStock = hasOv('totalStock') ? n(ms.totalStock) : autoTotalStock;
+    const sale = hasOv('totalSale') ? n(ms.totalSale) : autoSale;
+    const autoClosing = totalStock - sale;
+    const closing = hasOv('closing') ? n(ms.closing) : autoClosing;
+    return {
+      opening, purchases, totalStock, sale, closing,
+      autoTotalStock, autoSale, autoClosing,
+      overridden: {
+        opening: hasOv('opening'),
+        purchases: hasOv('purchases'),
+        totalStock: hasOv('totalStock'),
+        totalSale: hasOv('totalSale'),
+        closing: hasOv('closing')
+      }
+    };
+  }
+
   function compute(M, period) {
     const ds = dates(period), D = ds.length || 1, days = ds.map(d => day(M, d));
-    const partsTotal = days.reduce((a, x) => a + x.parts, 0), cogs = n(M.motorCogs);
+    const sales = M.sales || {};
+    const mpMeta = motorPartsMeta(M, ds);
+    const partsTotal = days.reduce((a, x) => a + x.parts, 0), cogs = mpMeta.cogs, mpExp = mpMeta.exp;
+    const mpStk = motorStockSummary(M, partsTotal);
     const gc = M.gpCustom || {};
     const po = hasVal(gc.poCharge) ? n(gc.poCharge) : n(M.poCharge);
-    days.forEach(x => {
-      const pc = partsTotal > 0 ? cogs * x.parts / partsTotal : cogs / D;
+    let cumMpSale = 0;
+    const dailyMpPur = mpStk.purchases / D;
+    days.forEach((x, idx) => {
+      const s = sales[x.date] || {};
+      const pc = mpMeta.hasDailyCogs ? n(s.mCogs) : (partsTotal > 0 ? cogs * x.parts / partsTotal : cogs / D);
+      cumMpSale += x.parts;
       x.motorCogs = pc;
       x.motorGross = x.parts - pc;
+      x.motorExp = mpExp / D;
+      x.motorNet = x.motorGross - mpExp / D;
+      x.mpOpen = mpStk.opening;
+      x.mpPur = dailyMpPur;
+      x.mpTotStock = mpStk.totalStock;
+      x.mpSale = x.parts;
+      x.mpClose = mpStk.opening + dailyMpPur * (idx + 1) - cumMpSale;
       x.fuelGross = x.fuelMargin;
       x.fuelNet = x.fuelGross - po / D;
       x.gross = x.fuelGross + x.motorGross;
@@ -74,6 +127,13 @@
     };
     t.motorCogs = cogs;
     t.motorGross = t.parts - cogs;
+    t.motorExp = mpExp;
+    t.motorNet = t.motorGross - mpExp;
+    t.mpOpen = mpStk.opening;
+    t.mpPur = mpStk.purchases;
+    t.mpTotStock = mpStk.totalStock;
+    t.mpSale = mpStk.sale;
+    t.mpClose = mpStk.closing;
     if (stock.oct.overridden || stock.dsl.overridden || n(op.octane.ltr) > 0 || n(op.diesel.ltr) > 0) {
       const oPur = (M.purchases || []).reduce((a, p) => a + n(p.oLtr) * n(p.oRate), 0);
       const dPur = (M.purchases || []).reduce((a, p) => a + n(p.dLtr) * n(p.dRate), 0);
@@ -85,7 +145,7 @@
       t.gross = t.fuelGross + t.motorGross;
       t.net = t.gross - po;
     }
-    return { ds, days, t, stock };
+    return { ds, days, t, stock, mpMeta, mpStk };
   }
 
   const HEADS = {
@@ -96,7 +156,8 @@
     m: ['Sl No', 'Date', 'Octane (L)', 'Rate', 'Total (Tk)', 'Diesel (L)', 'Rate', 'Total (Tk)', 'Gross Total', 'Remarks'],
     f: ['Sl No', 'Date', 'Octane (L)', 'Rate', 'Total (Tk)', 'Diesel (L)', 'Rate', 'Total (Tk)', 'Gross Total', 'Octane Purch (L)', 'Rate', 'Taka', 'Diesel Purch (L)', 'Rate', 'Taka', 'Total Profit', 'Rmk'],
     sp: ['Particulars', 'Qty (Ltr)', 'Rate / Info', 'Amount (Tk)'],
-    b: ['Section / Particulars', 'Octane (Ltr)', 'Diesel (Ltr)', 'Total Qty (Ltr)', 'Amount (Tk)', 'Remarks']
+    b: ['Section / Particulars', 'Octane (Ltr)', 'Diesel (Ltr)', 'Total Qty (Ltr)', 'Amount (Tk)', 'Remarks'],
+    mp: ['Ser', 'Date', 'TBL', 'EBL', 'City', 'Bangla QR', 'Credit', 'Cash', 'Total Sale', 'Cost of Goods Sold', 'Total Profit', 'Rmk']
   };
   const HEADS_BN = {
     p: ['ক্রম', 'তারিখ', 'চেক নং', 'চেক এমাউন্ট', 'পে অর্ডার নং', 'ডিজেল (লিটার)', 'ডিজেল রেট', 'ডিজেল মোট', 'অকটেন (লিটার)', 'অকটেন রেট', 'অকটেন মোট', 'মোট তেল (লিটার)', 'মোট ক্রয় মূল্য', 'পার্থক্য (-/+)', 'চেক ✗/✓', 'ডিপোর নাম', 'মোট লরি'],
@@ -106,16 +167,18 @@
     m: ['ক্রম', 'তারিখ', 'অকটেন (লি.)', 'রেট', 'মোট (টাকা)', 'ডিজেল (লি.)', 'রেট', 'মোট (টাকা)', 'সর্বমোট', 'মন্তব্য'],
     f: ['ক্রম', 'তারিখ', 'অকটেন (লি.)', 'রেট', 'মোট (টাকা)', 'ডিজেল (লি.)', 'রেট', 'মোট (টাকা)', 'সর্বমোট', 'অকটেন ক্রয় (লি.)', 'রেট', 'টাকা', 'ডিজেল ক্রয় (লি.)', 'রেট', 'টাকা', 'মোট লাভ', 'মন্তব্য'],
     sp: ['বিবরণ', 'পরিমাণ (লিটার)', 'রেট / তথ্য', 'টাকা'],
-    b: ['বিভাগ / বিবরণ', 'অকটেন (লিটার)', 'ডিজেল (লিটার)', 'মোট পরিমাণ (লিটার)', 'টাকা', 'মন্তব্য']
+    b: ['বিভাগ / বিবরণ', 'অকটেন (লিটার)', 'ডিজেল (লিটার)', 'মোট পরিমাণ (লিটার)', 'টাকা', 'মন্তব্য'],
+    mp: ['ক্রম', 'তারিখ', 'টিবিএল', 'ইবিএল', 'সিটি', 'বাংলা কিউআর', 'ক্রেডিট', 'ক্যাশ', 'মোট বিক্রি', 'বিক্রিত পণ্যের ব্যয়', 'মোট লাভ', 'মন্তব্য']
   };
   const ORDER = ['p', 'a', 'g', 's', 'm', 'f', 'sp', 'b'];
-  const TITLES = { p: 'Purchase', a: 'Daily Sale State', g: 'Gross Profit (GP)', s: 'Stock Report', m: 'Daily Sale Report', f: 'Daily Profit State', sp: 'Sell & Profit State', b: 'Balance Sheet' };
-  const TITLES_BN = { p: 'পারচেজ', a: 'ডেইলি সেল স্টেট', g: 'গ্রস প্রফিট (GP)', s: 'স্টক রিপোর্ট', m: 'ডেইলি সেল রিপোর্ট', f: 'ডেইলি প্রফিট স্টেট', sp: 'সেল ও প্রফিট স্টেট', b: 'ব্যালেন্স শিট' };
+  const TITLES = { p: 'Purchase', a: 'Daily Sale State', g: 'Gross Profit (GP)', s: 'Stock Report', m: 'Daily Sale Report', f: 'Daily Profit State', sp: 'Sell & Profit State', b: 'Balance Sheet', mp: 'Motor Parts' };
+  const TITLES_BN = { p: 'পারচেজ', a: 'ডেইলি সেল স্টেট', g: 'গ্রস প্রফিট (GP)', s: 'স্টক রিপোর্ট', m: 'ডেইলি সেল রিপোর্ট', f: 'ডেইলি প্রফিট স্টেট', sp: 'সেল ও প্রফিট স্টেট', b: 'ব্যালেন্স শিট', mp: 'মোটর পার্টস' };
 
   const SUB_KEYS = {
     a: ['', '', '', '', 'A', 'B', 'C', 'D', 'E', 'F=A+B+C+D+E', 'G', 'H=F+G', 'I', 'J', 'K', 'L', 'M', 'N', 'O=SUM(I:N)', ''],
     m: ['', '', 'A', 'B', 'C=AxB', 'D', 'E', 'F=DxE', 'G=C+F', ''],
-    f: ['', '', 'A', 'B', 'C=AxB', 'D', 'E', 'F=DxE', 'G=C+F', 'H=A', 'I', 'J=HxI', 'K=D', 'L', 'M=KxL', 'N=G-J-M', '']
+    f: ['', '', 'A', 'B', 'C=AxB', 'D', 'E', 'F=DxE', 'G=C+F', 'H=A', 'I', 'J=HxI', 'K=D', 'L', 'M=KxL', 'N=G-J-M', ''],
+    mp: ['', '', 'A', 'B', 'C', 'D', 'E', 'F', 'G=A+B+C+D+E+F', 'H', 'I=G-H', 'J']
   };
 
   function getHeads(k, S, lang) {
@@ -172,7 +235,7 @@
     o.f = { rows: fr, foot: [{ c: ft }, { c: fa }] };
 
     // 4. Stock Report (Audit Oct 2026 FIFO split + Total Octane/Diesel + Motor Parts Closing + Shortage table)
-    const so = c.stock.oct, sd = c.stock.dsl, mParts = c.t.parts, mCogs = n(M.motorCogs), mClosing = n(M.motorClosing);
+    const so = c.stock.oct, sd = c.stock.dsl, mParts = c.t.parts, mCogs = c.t.motorCogs, mClosing = n(M.motorClosing);
     const oOpenRate = n((M.opening.octane || {}).rate) || so.buy;
     const dOpenRate = n((M.opening.diesel || {}).rate) || sd.buy;
     const oOpenSold = Math.min(so.sold, so.opening);
@@ -484,6 +547,51 @@
         B(30, 0, 1, 'NET PROFIT / BALANCE', '', '', '', (g17) + (mParts - mCogs), '')
       ], foot: []
     };
+    // 9. Motor Parts Daily Sale & Profit Report
+    const mpRows = ds.map((d, i) => {
+      const s = sales[d] || {};
+      const totSale = n(s.mTbl) + n(s.mEbl) + n(s.mCity) + n(s.mBq) + n(s.mCredit) + n(s.mCash);
+      const dCogs = n(s.mCogs);
+      const dProf = totSale - dCogs;
+      return {
+        x: 6 + i,
+        c: [i + 1, d, v(s, 'mTbl'), v(s, 'mEbl'), v(s, 'mCity'), v(s, 'mBq'), v(s, 'mCredit'), v(s, 'mCash'), totSale, dCogs, dProf, s.mRmk || '']
+      };
+    });
+    const mpTotArr = ['Total', ''];
+    for (let i = 2; i <= 10; i++) mpTotArr.push(sum(mpRows, i));
+    mpTotArr.push('');
+    const mpAvgArr = ['Avg', ''];
+    for (let i = 2; i <= 10; i++) mpAvgArr.push(mpTotArr[i] / D);
+    mpAvgArr.push('');
+    const mpSumSale = mpTotArr[8];
+    const mpSumCogs = c.mpMeta && c.mpMeta.hasDailyCogs ? mpTotArr[9] : mCogs;
+    const mpSumGross = mpSumSale - mpSumCogs;
+    const mpSumExp = n(M.motorExp);
+    const mpSumNet = mpSumGross - mpSumExp;
+    const mpStockSum = motorStockSummary(M, mpSumSale);
+    o.mp = {
+      rows: mpRows,
+      foot: [{ c: mpTotArr }, { c: mpAvgArr }],
+      hasDailyCogs: !!(c.mpMeta && c.mpMeta.hasDailyCogs),
+      summary: {
+        title: 'SUMMARY',
+        totalSale: mpSumSale,
+        cogs: mpSumCogs,
+        grossProfit: mpSumGross,
+        expenditure: mpSumExp,
+        netProfit: mpSumNet,
+        rows: [
+          { label: 'Total Sale', val: mpSumSale, key: 'totalSale' },
+          { label: 'Cost of Goods Sold', val: mpSumCogs, key: 'cogs' },
+          { label: 'Gross Profit', val: mpSumGross, key: 'grossProfit' },
+          { label: 'Expenditure', val: mpSumExp, key: 'expenditure', edit: 1 },
+          { label: 'Net Profit', val: mpSumNet, key: 'netProfit', tot: 1 }
+        ]
+      },
+      stockSummary: mpStockSum
+    };
+
     o._c = c; return o;
   }
 
@@ -604,5 +712,5 @@
     'Total Combined Gross Profit': 'সর্বমোট গ্রস প্রফিট'
   };
 
-  return { dates, rates, day, compute, addT, sheetsModel, getHeads, getTitle, colIndexToLetter, evalCustomRow, HEADS, HEADS_BN, ORDER, TITLES, TITLES_BN, SUB_KEYS, SHEET_TEXT_BN };
+  return { dates, rates, day, compute, addT, sheetsModel, motorStockSummary, getHeads, getTitle, colIndexToLetter, evalCustomRow, HEADS, HEADS_BN, ORDER, TITLES, TITLES_BN, SUB_KEYS, SHEET_TEXT_BN };
 });

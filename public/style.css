@@ -94,6 +94,10 @@ img.av{display:block;border:1px solid var(--bd)}
 .dash-sec{margin-top:16px}
 .dash-sec-h{display:flex;align-items:center;gap:8px;font-size:15px;font-weight:800;margin:0 0 10px;color:var(--text)}
 .dash-dot{width:10px;height:10px;border-radius:50%;flex:none}
+.kpis-5{grid-template-columns:repeat(auto-fit,minmax(185px,1fr))}
+.dash-mp-stock .kpi{border-color:#bfdbfe}
+[data-theme=dark] .dash-mp-stock .kpi{border-color:#1e40af}
+.dash-mp-stock .kpi.on{border-color:#1e3a8a;box-shadow:0 0 0 2px rgba(30,58,138,.25)}
 .sp-boxes{display:grid;gap:14px}
 .sp-box-sum{border-left:4px solid var(--pri)}
 .chart svg{width:100%;height:auto;display:block}.chart text{fill:var(--mut);font-size:11px}.bar{fill:var(--pri);transition:.15s}.bar:hover{opacity:.75}.bar.neg{fill:var(--bad)}
@@ -423,3 +427,38 @@ img.staff-pub-av{display:block;object-fit:cover}
 .bn-dt-t{position:absolute;left:1px;top:1px;bottom:1px;right:38px;display:flex;align-items:center;padding:0 10px;background:var(--inp);border-radius:8px 0 0 8px;pointer-events:none;white-space:nowrap;overflow:hidden;font:inherit;color:var(--text)}
 .bn-dt-t.dis{opacity:.65}
 .bn-dt.inl input{min-width:200px}
+
+/* v1.9.6: Motor Parts Daily Sale & Profit Report + Bold Colored Dual Centered SUMMARY Boxes */
+.mp-tbl thead th{text-align:center;vertical-align:middle}
+.mp-tbl th.mp-gh{font-weight:800;font-size:12.5px}
+.mp-tbl td.mp-blue,.mp-blue{color:#0000cc}
+[data-theme=dark] .mp-tbl td.mp-blue,[data-theme=dark] .mp-blue{color:#60a5fa}
+.mp-tbl tr.mp-avg td{background:var(--hov);font-weight:700}
+.mp-sum-wrap{display:flex;justify-content:center;align-items:stretch;gap:22px;flex-wrap:wrap;margin-top:20px;width:100%}
+.mp-sum-card{width:min(410px,100%);background:var(--card);border:2.5px solid #0f5132;border-radius:12px;overflow:hidden;box-shadow:0 8px 24px rgba(15,81,50,.16)}
+.mp-sum-card.mp-sum-stock{border-color:#1e3a8a;box-shadow:0 8px 24px rgba(30,58,138,.18)}
+.mp-sum-title{text-align:center;font-weight:900;font-size:15px;letter-spacing:.6px;text-decoration:underline;padding:10px 12px;background:#0f5132;color:#fff;border-bottom:2.5px solid #0f5132}
+.mp-sum-card.mp-sum-stock .mp-sum-title{background:#1e3a8a;border-bottom-color:#1e3a8a}
+.mp-sum-tbl{width:100%;border-collapse:collapse;background:var(--card)}
+.mp-sum-tbl td{padding:8px 11px;border-bottom:1.5px solid color-mix(in srgb,#0f5132 28%,var(--bd));border-right:1.5px solid color-mix(in srgb,#0f5132 28%,var(--bd));font-size:14px;font-weight:700;color:var(--text)}
+.mp-sum-card.mp-sum-stock .mp-sum-tbl td{border-bottom-color:color-mix(in srgb,#1e3a8a 28%,var(--bd));border-right-color:color-mix(in srgb,#1e3a8a 28%,var(--bd))}
+.mp-sum-tbl td:last-child{border-right:0;min-width:142px}
+.mp-sum-tbl tr:last-child td{border-bottom:0}
+.mp-sum-tbl td.mp-eq{text-align:center;width:36px;font-weight:900;font-size:15px;color:#0f5132;background:color-mix(in srgb,#0f5132 6%,var(--card))}
+.mp-sum-card.mp-sum-stock .mp-sum-tbl td.mp-eq{color:#1e3a8a;background:color-mix(in srgb,#1e3a8a 6%,var(--card))}
+.mp-sum-tbl tr.mp-sub-tot td{background:#e7f3ec;color:#0b3d25;font-weight:800}
+.mp-sum-card.mp-sum-stock .mp-sum-tbl tr.mp-sub-tot td{background:#dbeafe;color:#1e3a8a;font-weight:800}
+.mp-sum-tbl tr.tot td{background:#bbf7d0;color:#052e16;font-weight:900;font-size:14.5px;border-top:2px solid #0f5132}
+.mp-sum-card.mp-sum-stock .mp-sum-tbl tr.tot td{background:#bfdbfe;color:#172554;font-weight:900;font-size:14.5px;border-top:2px solid #1e3a8a}
+.mp-sum-card.mp-sum-stock td.mp-stk-cell{padding:3px 6px}
+.mp-sum-card.mp-sum-stock td.mp-stk-cell input{font-weight:800;font-size:14px;text-align:right;min-width:125px;border:1px solid transparent;background:transparent;color:inherit}
+.mp-sum-card.mp-sum-stock td.mp-stk-cell input:hover,.mp-sum-card.mp-sum-stock td.mp-stk-cell input:focus{border-color:#1e3a8a;background:var(--inp)}
+.mp-sum-card.mp-sum-stock td.mp-stk-ov{background:#fef3c7!important;color:#78350f}
+[data-theme=dark] .mp-sum-tbl tr.mp-sub-tot td{background:color-mix(in srgb,#10b981 20%,var(--card));color:#a7f3d0}
+[data-theme=dark] .mp-sum-card.mp-sum-stock .mp-sum-tbl tr.mp-sub-tot td{background:color-mix(in srgb,#3b82f6 22%,var(--card));color:#bfdbfe}
+[data-theme=dark] .mp-sum-tbl tr.tot td{background:color-mix(in srgb,#22c55e 30%,var(--card));color:#ecfdf5}
+[data-theme=dark] .mp-sum-card.mp-sum-stock .mp-sum-tbl tr.tot td{background:color-mix(in srgb,#3b82f6 34%,var(--card));color:#eff6ff}
+[data-theme=dark] .mp-sum-card.mp-sum-stock td.mp-stk-ov{background:#5b4a00!important;color:#fef3c7}
+@media print{.mp-sum-wrap{display:flex!important;flex-wrap:nowrap!important;justify-content:center!important;gap:18px!important;margin-top:16px;page-break-inside:avoid}.mp-sum-card{width:340px!important;margin:0!important;box-shadow:none!important;border-radius:0!important;-webkit-print-color-adjust:exact;print-color-adjust:exact}.mp-sum-title,.mp-sum-tbl tr.tot td,.mp-sum-tbl tr.mp-sub-tot td,.mp-sum-tbl td.mp-eq{-webkit-print-color-adjust:exact;print-color-adjust:exact}.mp-sum-tbl td{border:1px solid #1e293b!important}.mp-tbl td.mp-blue,.mp-blue{color:#0000cc!important;-webkit-print-color-adjust:exact;print-color-adjust:exact}}
+
+
