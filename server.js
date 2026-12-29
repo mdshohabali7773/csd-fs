@@ -315,16 +315,38 @@ app.post('/api/users/:id/approve', auth, admin, async (req, res) => { const u = 
 app.delete('/api/users/:id', auth, admin, async (req, res) => { if (req.params.id !== req.user.id) { db.users = db.users.filter(x => x.id !== req.params.id); await save(); } res.json({ ok: true }); });
 
 const prevYm = ym => { const [y, m] = ym.split('-').map(Number); const d = new Date(y, m - 2, 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; };
+function prevMpClosingFor(ym) {
+  const py = prevYm(ym), pm = db.months[py];
+  if (!pm) return 0;
+  const c = compute(pm, py);
+  const hasStockFields = pm.mpStock && Object.values(pm.mpStock).some(v => v !== undefined && v !== null && v !== '');
+  if (hasStockFields) return Calc.motorStockSummary(pm, c.t.parts).closing;
+  if (pm.motorClosing !== undefined && pm.motorClosing !== null && pm.motorClosing !== '') return num(pm.motorClosing);
+  return 0;
+}
 function blankMonth(ym) {
   const R = db.settings.rates, pm = db.months[prevYm(ym)];
   let opening = { octane: { ltr: 0, rate: R.octBuy }, diesel: { ltr: 0, rate: R.dslBuy } };
   if (pm) { const c = compute(pm, prevYm(ym)).stock; opening = { octane: { ltr: c.oct.closing, rate: pm.rates.octBuy }, diesel: { ltr: c.dsl.closing, rate: pm.rates.dslBuy } }; }
-  return { rates: { ...R }, opening, poCharge: 0, motorCogs: 0, onGround: { octane: 0, diesel: 0 }, prevAdj: { octane: 0, diesel: 0 }, purchases: [], sales: {} };
+  const prevMpCl = prevMpClosingFor(ym);
+  return {
+    rates: { ...R }, opening, poCharge: 0, motorCogs: 0, motorExp: 0,
+    motorClosing: prevMpCl || 0,
+    mpStock: { opening: prevMpCl ? prevMpCl : '', purchases: '', totalStock: '', totalSale: '', closing: '' },
+    onGround: { octane: 0, diesel: 0 }, prevAdj: { octane: 0, diesel: 0 }, purchases: [], sales: {}
+  };
 }
-app.get('/api/month/:ym', auth, okYm, (req, res) => res.json(db.months[req.params.ym] || blankMonth(req.params.ym)));
+app.get('/api/month/:ym', auth, okYm, (req, res) => {
+  const ym = req.params.ym;
+  const m = db.months[ym];
+  if (!m) return res.json(blankMonth(ym));
+  const out = { ...m, _prevMpClosing: prevMpClosingFor(ym) };
+  res.json(out);
+});
 app.put('/api/month/:ym', auth, okYm, async (req, res) => {
   const b = req.body || {};
   if (!b.rates || !b.opening || !Array.isArray(b.purchases) || typeof b.sales !== 'object') return res.status(400).json({ error: 'Bad data' });
+  delete b._prevMpClosing;
   db.months[req.params.ym] = b; await save(); res.json({ ok: true });
 });
 
@@ -1104,12 +1126,12 @@ function buildPeriod(from, to) {
   const months = []; const end = new Date(to.slice(0, 7) + '-01T00:00:00Z');
   for (let c = new Date(from.slice(0, 7) + '-01T00:00:00Z'); c <= end; c.setUTCMonth(c.getUTCMonth() + 1)) months.push(c.toISOString().slice(0, 7));
   const get = ym => db.months[ym] || blankMonth(ym), first = get(months[0]), last = get(months[months.length - 1]);
-  const M = { rates: { ...last.rates }, opening: JSON.parse(JSON.stringify(first.opening)), poCharge: 0, motorCogs: 0, onGround: { octane: 0, diesel: 0 }, prevAdj: { ...first.prevAdj }, purchases: [], sales: {} };
+  const M = { rates: { ...last.rates }, opening: JSON.parse(JSON.stringify(first.opening)), poCharge: 0, motorCogs: 0, motorExp: 0, onGround: { octane: 0, diesel: 0 }, prevAdj: { ...first.prevAdj }, purchases: [], sales: {} };
   months.forEach((ym, i) => {
     const m = get(ym), dim = new Date(+ym.slice(0, 4), +ym.slice(5), 0).getDate(), pad = x => String(x).padStart(2, '0');
     const a = ym === from.slice(0, 7) ? from : ym + '-01', b = ym === to.slice(0, 7) ? to : ym + '-' + pad(dim);
     const frac = ((new Date(b) - new Date(a)) / 864e5 + 1) / dim, inR = d => d >= from && d <= to, before = d => i === 0 && d >= ym + '-01' && d < from;
-    M.poCharge += num(m.poCharge) * frac; M.motorCogs += num(m.motorCogs) * frac;
+    M.poCharge += num(m.poCharge) * frac; M.motorCogs += num(m.motorCogs) * frac; M.motorExp += num(m.motorExp) * frac;
     (m.purchases || []).forEach(p => { if (inR(p.date)) M.purchases.push(p); if (before(p.date)) { M.opening.octane.ltr = num(M.opening.octane.ltr) + num(p.oLtr); M.opening.diesel.ltr = num(M.opening.diesel.ltr) + num(p.dLtr); } });
     Object.entries(m.sales || {}).forEach(([d, x]) => { if (inR(d)) M.sales[d] = { ...x, _r: m.rates }; if (before(d)) { M.opening.octane.ltr = num(M.opening.octane.ltr) - num(x.oct); M.opening.diesel.ltr = num(M.opening.diesel.ltr) - num(x.dsl); } });
   });
@@ -1119,7 +1141,26 @@ function buildPeriod(from, to) {
     if (first.gpShortage) M.gpShortage = { ...first.gpShortage };
     if (first.gpCustom) M.gpCustom = { ...first.gpCustom };
     if (first.motorClosing !== undefined) M.motorClosing = first.motorClosing;
+    if (first.mpStock) M.mpStock = { ...first.mpStock };
+    M._prevMpClosing = prevMpClosingFor(months[0]);
     if (first.customSheets) M.customSheets = first.customSheets;
+  } else {
+    let openVal = '', openFound = false, purSum = 0, hasPur = false;
+    months.forEach(ym => {
+      const m = get(ym), ms = m.mpStock || {};
+      const hasVal = v => v !== undefined && v !== null && v !== '';
+      const hasAny = hasVal(ms.opening) || hasVal(ms.purchases) || hasVal(ms.totalStock) || hasVal(ms.totalSale) || hasVal(ms.closing)
+        || Object.values(m.sales || {}).some(x => num(x.mTbl) + num(x.mEbl) + num(x.mCity) + num(x.mBq) + num(x.mCredit) + num(x.mCash) > 0);
+      if (!openFound && hasAny) {
+        openFound = true;
+        openVal = hasVal(ms.opening) ? num(ms.opening) : prevMpClosingFor(ym);
+      }
+      if (hasVal(ms.purchases)) { hasPur = true; purSum += num(ms.purchases); }
+    });
+    if (openFound || hasPur) {
+      M.mpStock = { opening: openFound ? openVal : '', purchases: hasPur ? purSum : '', totalStock: '', totalSale: '', closing: '' };
+    }
+    M._prevMpClosing = prevMpClosingFor(months[0]);
   }
   return M;
 }
@@ -1145,7 +1186,7 @@ app.post('/api/export-pdf', auth, (req, res) => {
     const rawSheet = String(b.sheet || 'p');
     const spFilter = ['fs', 'mp', 'both'].includes(b.spFilter) ? b.spFilter : 'both';
     const label = typeof period === 'string' ? new Date(period + '-01T00:00:00Z').toLocaleString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' }) : `${period.from} to ${period.to}`;
-    let title = 'Report', H = [], allRows = [], extra = null, extraBoxes = null, gpNoteBoxes = null, spModel = null, orient = 'landscape';
+    let title = 'Report', H = [], allRows = [], extra = null, extraBoxes = null, gpNoteBoxes = null, spModel = null, mpModel = null, orient = 'landscape';
 
     if (rawSheet.startsWith('custom_')) {
       const cid = rawSheet.slice(7);
@@ -1166,15 +1207,16 @@ app.post('/api/export-pdf', auth, (req, res) => {
       }
       orient = H.length > 7 ? 'landscape' : 'portrait';
     } else {
-      const k = Calc.ORDER.includes(rawSheet) ? rawSheet : 'p';
+      const k = (Calc.ORDER.includes(rawSheet) || rawSheet === 'mp') ? rawSheet : 'p';
       const model = Calc.sheetsModel(M, period), m = model[k];
       H = Calc.getHeads(k, db.settings);
-      title = Calc.getTitle(k, db.settings, 'en');
+      title = k === 'mp' ? 'Motor Parts Daily Sale & Profit Report' : Calc.getTitle(k, db.settings, 'en');
       allRows = [...m.rows, ...(m.foot || []).map(f => ({ ...f, tot: 1 }))];
       extra = m.extra;
       extraBoxes = m.extraBoxes;
       gpNoteBoxes = k === 'g' ? m.noteBoxes : null;
       spModel = k === 'sp' ? m : null;
+      mpModel = k === 'mp' ? m : null;
       orient = (k === 'b' || k === 'm' || k === 'sp') ? 'portrait' : 'landscape';
     }
 
@@ -1195,7 +1237,107 @@ app.post('/api/export-pdf', auth, (req, res) => {
     const fmt = (v, i) => typeof v === 'number' ? (isIntCol(i) ? String(v) : v.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })) : String(v ?? '');
     const fmtAcctPdf = v => { const x = +v || 0; if (Math.abs(x) < 0.005) return '-'; return x < 0 ? `(${fmt(Math.abs(x), 2)})` : fmt(x, 2); };
 
-    if (rawSheet === 'sp' && spModel) {
+    if (rawSheet === 'mp' && mpModel) {
+      const mpHead = [
+        [
+          { content: 'Info', colSpan: 2, styles: { halign: 'center', fillColor: [217, 226, 243] } },
+          { content: 'CSD Motor Parts', colSpan: 7, styles: { halign: 'center', fillColor: [226, 239, 218] } },
+          { content: H[9] || 'Cost of Goods Sold', rowSpan: 2, styles: { halign: 'center', valign: 'middle', fillColor: [217, 226, 243] } },
+          { content: H[10] || 'Total Profit', rowSpan: 2, styles: { halign: 'center', valign: 'middle', fillColor: [217, 226, 243] } },
+          { content: H[11] || 'Rmk', rowSpan: 2, styles: { halign: 'center', valign: 'middle', fillColor: [217, 226, 243] } }
+        ],
+        [H[0], H[1], H[2], H[3], H[4], H[5], H[6], H[7], H[8]],
+        Calc.SUB_KEYS.mp
+      ];
+      const mpBody = [
+        ...mpModel.rows.map(r => r.c.map((v, i) => {
+          if (i === 0) return String(v);
+          if (i === 1) {
+            const d = new Date(String(v) + 'T00:00:00Z');
+            return isNaN(d.getTime()) ? String(v) : `${d.getUTCDate()}-${d.toLocaleString('en-US', { month: 'short', timeZone: 'UTC' })}-${String(d.getUTCFullYear()).slice(2)}`;
+          }
+          if (i === 11) return String(v ?? '');
+          return (v === '' || v === null || v === undefined) ? '' : fmt(v, i);
+        })),
+        ...mpModel.foot.map(f => f.c.map((v, i) => i === 0 ? String(v) : (i === 1 || i === 11 ? '' : fmt(v, i))))
+      ];
+      autoTable(doc, {
+        startY: y + 4,
+        head: mpHead,
+        body: mpBody,
+        theme: 'grid',
+        styles: { fontSize: 6.8, cellPadding: 1.2, textColor: [0, 0, 0], lineColor: [60, 60, 60], lineWidth: 0.2 },
+        headStyles: { fillColor: [217, 226, 243], textColor: [0, 0, 0], fontStyle: 'bold', halign: 'center', valign: 'middle' },
+        didParseCell: data => {
+          if (data.section === 'head' && data.row.index === 2) {
+            data.cell.styles.fillColor = [242, 244, 248];
+            data.cell.styles.fontSize = 6;
+          }
+          if (data.section === 'body') {
+            const isFoot = data.row.index >= mpModel.rows.length;
+            const isTot = data.row.index === mpModel.rows.length;
+            const isAvg = data.row.index === mpModel.rows.length + 1;
+            if (data.column.index === 0 || data.column.index === 1) data.cell.styles.halign = 'center';
+            else if (data.column.index >= 2 && data.column.index <= 10) data.cell.styles.halign = 'right';
+            if (!isAvg && [8, 9, 10].includes(data.column.index) && !isTot) data.cell.styles.textColor = [0, 0, 200];
+            if (isTot && [9, 10].includes(data.column.index)) data.cell.styles.textColor = [0, 0, 200];
+            if (isFoot) { data.cell.styles.fontStyle = 'bold'; data.cell.styles.fillColor = isTot ? [226, 239, 218] : [242, 244, 248]; }
+          }
+        }
+      });
+      const sum = mpModel.summary;
+      const stk = mpModel.stockSummary || { opening: 0, purchases: 0, totalStock: 0, sale: sum.totalSale, closing: 0 };
+      let sumY = (doc.lastAutoTable ? doc.lastAutoTable.finalY : y + 40) + 8;
+      if (sumY > doc.internal.pageSize.getHeight() - 52) { doc.addPage(); sumY = 20; }
+      const sumW = 104, gapW = 12;
+      const totalBoxW = sumW * 2 + gapW;
+      const leftStart = (pw - totalBoxW) / 2;
+      const rightStart = leftStart + sumW + gapW;
+      autoTable(doc, {
+        startY: sumY,
+        head: [[{ content: 'SUMMARY', colSpan: 3, styles: { halign: 'center', fillColor: [15, 81, 50], textColor: [255, 255, 255], fontStyle: 'bold', fontSize: 10 } }]],
+        body: [
+          ['Total Sale', '=', fmt(sum.totalSale, 2)],
+          ['Cost of Goods Sold', '=', fmt(sum.cogs, 2)],
+          ['Gross Profit', '=', fmt(sum.grossProfit, 2)],
+          ['Expenditure', '=', fmt(sum.expenditure, 2)],
+          ['Net Profit', '=', fmt(sum.netProfit, 2)]
+        ],
+        theme: 'grid',
+        tableWidth: sumW,
+        margin: { left: leftStart },
+        styles: { fontSize: 8.5, fontStyle: 'bold', cellPadding: 2.2, textColor: [15, 23, 42], lineColor: [15, 81, 50], lineWidth: 0.45 },
+        columnStyles: { 0: { cellWidth: 56, halign: 'left' }, 1: { cellWidth: 11, halign: 'center', textColor: [15, 81, 50] }, 2: { cellWidth: 37, halign: 'right' } },
+        didParseCell: data => {
+          if (data.section === 'body') {
+            if (data.row.index === 2) data.cell.styles.fillColor = [231, 243, 236];
+            if (data.row.index === 4) { data.cell.styles.fillColor = [187, 247, 208]; data.cell.styles.textColor = [5, 46, 22]; }
+          }
+        }
+      });
+      autoTable(doc, {
+        startY: sumY,
+        head: [[{ content: 'Summary', colSpan: 3, styles: { halign: 'center', fillColor: [30, 58, 138], textColor: [255, 255, 255], fontStyle: 'bold', fontSize: 10 } }]],
+        body: [
+          ['Opening Stock Value', '=', fmt(stk.opening, 2)],
+          ['Purchases Value', '=', fmt(stk.purchases, 2)],
+          ['Total Stock Value', '=', fmt(stk.totalStock, 2)],
+          ['Total Sale', '=', fmt(stk.sale, 2)],
+          ['Closing Stock Value', '=', fmt(stk.closing, 2)]
+        ],
+        theme: 'grid',
+        tableWidth: sumW,
+        margin: { left: rightStart },
+        styles: { fontSize: 8.5, fontStyle: 'bold', cellPadding: 2.2, textColor: [15, 23, 42], lineColor: [30, 58, 138], lineWidth: 0.45 },
+        columnStyles: { 0: { cellWidth: 56, halign: 'left' }, 1: { cellWidth: 11, halign: 'center', textColor: [30, 58, 138] }, 2: { cellWidth: 37, halign: 'right' } },
+        didParseCell: data => {
+          if (data.section === 'body') {
+            if (data.row.index === 2) data.cell.styles.fillColor = [219, 234, 254];
+            if (data.row.index === 4) { data.cell.styles.fillColor = [191, 219, 254]; data.cell.styles.textColor = [23, 37, 84]; }
+          }
+        }
+      });
+    } else if (rawSheet === 'sp' && spModel) {
       let curY = y + 5;
       const drawSpBoxPdf = (boxRows, withHead) => {
         autoTable(doc, {
@@ -1378,7 +1520,7 @@ app.post('/api/letter-pdf', auth, (req, res) => {
 });
 
 const printCache = new Map();
-const PRINT_STYLE = `@page{size:__SIZE__ __ORIENT__;margin:__MARGIN__}body{font-family:system-ui,-apple-system,"Noto Sans Bengali",sans-serif;margin:0;padding:0;color:#000;background:#e2e8f0}.ps{page-break-after:always}.ps:last-child{page-break-after:auto}.ps h2{font-size:15px;margin:0 0 8px;text-align:center}.ps .ph1{display:flex;flex-direction:column;gap:3px;align-items:center;justify-content:center;text-align:center;margin-bottom:6px}.ps .ph1 img{height:42px}table{width:100%;border-collapse:collapse;font-size:9.5px}th,td{padding:3px 4px;border:1px solid #444}th{background:#d9e2f3;text-align:center}tr.tot td{font-weight:800;background:#e2efda}tr.bs-sec td,tr.bs-sec th{font-weight:700;background:#f2f4f8}tr.gap-row td{border-left:none!important;border-right:none!important;height:10px;background:#fff!important}.g-fs{background:#ddebf7!important}.g-ps{background:#e2efda!important}.sub-k th{background:#f2f4f8;font-size:8.5px;font-weight:700}.gp-note-wrap{margin-top:10px}.gp-note-title{font-weight:700;text-decoration:underline;margin-bottom:4px;text-align:left;font-size:10px}.gp-note-gap{height:10px}.gp-note-tbl{width:54%!important;margin:0!important}.gp-note-tbl th,.gp-note-tbl thead th{text-align:center!important}.stock-extra-grid{display:flex;gap:24px;justify-content:center;margin-top:12px}.stock-extra-tbl{width:auto!important;min-width:250px;border:1.5px solid #000}.stock-extra-tbl th{background:#f2f4f8}.stock-extra-tbl td:first-child{font-weight:600}.stock-extra-tbl td.n{text-align:right;font-weight:600}.sal-sigs{display:flex;justify-content:space-between;gap:10px;margin-top:36px;padding:0 10px}.sal-sigs div{text-align:center;min-width:85px;border-top:1px solid #000;padding-top:4px;font-size:10px;font-weight:700}@media print{body{padding:0;background:#fff}.no-pr{display:none!important}tr.tot td,th,tr.bs-sec td,tr.bs-sec th,.g-fs,.g-ps{-webkit-print-color-adjust:exact;print-color-adjust:exact}}`;
+const PRINT_STYLE = `@page{size:__SIZE__ __ORIENT__;margin:__MARGIN__}body{font-family:system-ui,-apple-system,"Noto Sans Bengali",sans-serif;margin:0;padding:0;color:#000;background:#e2e8f0}.ps{page-break-after:always}.ps:last-child{page-break-after:auto}.ps h2{font-size:15px;margin:0 0 8px;text-align:center}.ps .ph1{display:flex;flex-direction:column;gap:3px;align-items:center;justify-content:center;text-align:center;margin-bottom:6px}.ps .ph1 img{height:42px}table{width:100%;border-collapse:collapse;font-size:9.5px}th,td{padding:3px 4px;border:1px solid #444}th{background:#d9e2f3;text-align:center}tr.tot td{font-weight:800;background:#e2efda}tr.bs-sec td,tr.bs-sec th{font-weight:700;background:#f2f4f8}tr.gap-row td{border-left:none!important;border-right:none!important;height:10px;background:#fff!important}.g-fs{background:#ddebf7!important}.g-ps{background:#e2efda!important}.sub-k th{background:#f2f4f8;font-size:8.5px;font-weight:700}.gp-note-wrap{margin-top:10px}.gp-note-title{font-weight:700;text-decoration:underline;margin-bottom:4px;text-align:left;font-size:10px}.gp-note-gap{height:10px}.gp-note-tbl{width:54%!important;margin:0!important}.gp-note-tbl th,.gp-note-tbl thead th{text-align:center!important}.stock-extra-grid{display:flex;gap:24px;justify-content:center;margin-top:12px}.stock-extra-tbl{width:auto!important;min-width:250px;border:1.5px solid #000}.stock-extra-tbl th{background:#f2f4f8}.stock-extra-tbl td:first-child{font-weight:600}.stock-extra-tbl td.n{text-align:right;font-weight:600}.mp-sum-wrap{margin-top:16px;display:flex;justify-content:center;gap:18px}.mp-sum-card{width:320px;border:2.5px solid #0f5132;overflow:hidden}.mp-sum-card.mp-sum-stock{border-color:#1e3a8a}.mp-sum-title{background:#0f5132;color:#fff;text-align:center;text-decoration:underline;font-weight:900;font-size:11px;padding:5px 8px}.mp-sum-card.mp-sum-stock .mp-sum-title{background:#1e3a8a}.mp-sum-tbl{width:100%!important;border-collapse:collapse}.mp-sum-tbl td{font-weight:700;padding:4px 7px}.mp-eq{text-align:center;width:26px}.mp-blue{color:#0000cc}.sal-sigs{display:flex;justify-content:space-between;gap:10px;margin-top:36px;padding:0 10px}.sal-sigs div{text-align:center;min-width:85px;border-top:1px solid #000;padding-top:4px;font-size:10px;font-weight:700}@media print{body{padding:0;background:#fff}.no-pr{display:none!important}tr.tot td,th,tr.bs-sec td,tr.bs-sec th,.g-fs,.g-ps,.mp-sum-title,.mp-sub-tot td,.mp-sum-card{-webkit-print-color-adjust:exact;print-color-adjust:exact}}`;
 const safeJson = v => JSON.stringify(v).replace(/</g, '\\u003c');
 const renderPrintPreviewPage = ({ html, orient, size, margin, title, token, lang }) => {
   const css = PRINT_STYLE.replace('__SIZE__', size).replace('__ORIENT__', orient).replace('__MARGIN__', margin);
