@@ -7,8 +7,8 @@
   const PT_TO_MM = 25.4 / 72; // 1pt = 0.3527778mm exact
 
   const DEFAULT_CALIBRATION = {
-    chequeWidthMm: 203,
-    chequeHeightMm: 89,
+    chequeWidthMm: 190.5,
+    chequeHeightMm: 88.9,
     globalOffsetX: 0,
     globalOffsetY: 0,
     globalTextSize: 13,
@@ -27,21 +27,21 @@
       signatoryTitle: 'For CSD Arunima',
       chequePrefix: 'TBL'
     },
-    date: { enabled: true, x: 147, y: 12.5, fontSize: 13, digitSpacingMm: 5.5, fontFamily: 'mono' },
-    acPayee: { enabled: true, x: 6, y: 16, fontSize: 9.5, orientation: 'diagonal', rotation: -25, fontFamily: 'mono' },
-    payee: { enabled: true, x: 22, y: 29.5, fontSize: 13, fontFamily: 'serif' },
-    amountWordsLine1: { enabled: true, x: 35, y: 40.5, fontSize: 13, fontFamily: 'serif' },
-    amountWordsLine2: { enabled: true, x: 12, y: 50.5, fontSize: 13, fontFamily: 'serif' },
-    amountFigure: { enabled: true, x: 150, y: 43, fontSize: 13, fontFamily: 'mono', letterSpacingEm: -0.05 }
+    date: { enabled: true, x: 137.0, y: 6.3, fontSize: 13, digitSpacingMm: 5.7, fontFamily: 'mono' },
+    acPayee: { enabled: true, x: 5.5, y: 18.0, fontSize: 9.5, orientation: 'straight', rotation: 0, fontFamily: 'mono' },
+    payee: { enabled: true, x: 20.5, y: 27.2, fontSize: 13, fontFamily: 'serif' },
+    amountWordsLine1: { enabled: true, x: 33.5, y: 39.2, fontSize: 13, fontFamily: 'serif' },
+    amountWordsLine2: { enabled: true, x: 6.5, y: 49.2, fontSize: 13, fontFamily: 'serif' },
+    amountFigure: { enabled: true, x: 138.0, y: 39.2, fontSize: 13, fontFamily: 'mono', letterSpacingEm: -0.05 }
   };
 
   const FONT_CSS = {
-    serif: '"Times New Roman", Times, Georgia, serif',
-    playfair: '"Playfair Display", Georgia, serif',
-    garamond: '"EB Garamond", Garamond, Georgia, serif',
+    serif: "'Times New Roman', Times, Georgia, serif",
+    playfair: "'Playfair Display', Georgia, serif",
+    garamond: "'EB Garamond', Garamond, Georgia, serif",
     sans: 'Arial, Helvetica, sans-serif',
-    courier: '"Courier Prime", "Courier New", Courier, monospace',
-    mono: '"JetBrains Mono", "Courier New", monospace'
+    courier: "'Courier Prime', 'Courier New', Courier, monospace",
+    mono: "'JetBrains Mono', 'Courier New', monospace"
   };
 
   const FONT_LABELS = [
@@ -160,10 +160,10 @@
     const fontCss = getFont(cal.amountWordsLine1.fontFamily);
     if (!clean) return { line1: '', line2: '', fontPt: basePt, ls1: 0, ws1: 0, ls2: 0, ws2: 0, weight };
 
-    const wMm = Number(cal.chequeWidthMm) || 203;
-    const tkLeftMm = wMm * 0.665; // Fixed leaf Tk-box boundary so dragging amountFigure never shifts words
-    const line1MaxMm = Math.max(40, tkLeftMm - (Number(cal.amountWordsLine1.x) || 35));
-    const line2MaxMm = Math.max(50, tkLeftMm - (Number(cal.amountWordsLine2.x) || 12));
+    const wMm = Number(cal.chequeWidthMm) || 190.5;
+    const { lineRightMm } = getTkBox(wMm);
+    const line1MaxMm = Math.max(40, lineRightMm - (Number(cal.amountWordsLine1.x) || 33.5));
+    const line2MaxMm = Math.max(50, lineRightMm - (Number(cal.amountWordsLine2.x) || 6.5));
     const words = clean.split(' ');
 
     const tryPack = (pt, lsEm, wsEm) => {
@@ -236,12 +236,69 @@
     ['chequeWidthMm', 'chequeHeightMm', 'globalOffsetX', 'globalOffsetY', 'globalTextSize', 'globalDateSize', 'globalFontFamily', 'globalBold', 'wrapPayeeWithStars', 'wrapWordsWithStars', 'activePrintType'].forEach(k => {
       if (raw[k] !== undefined) c[k] = raw[k];
     });
-    if (raw.bankDetails && typeof raw.bankDetails === 'object') Object.assign(c.bankDetails, raw.bankDetails);
+    if (raw.bankDetails && typeof raw.bankDetails === 'object') {
+      const { logoDataUrl, ...rest } = raw.bankDetails;
+      Object.assign(c.bankDetails, rest);
+    }
     ['date', 'acPayee', 'payee', 'amountWordsLine1', 'amountWordsLine2', 'amountFigure'].forEach(k => {
       if (raw[k] && typeof raw[k] === 'object') Object.assign(c[k], raw[k]);
     });
     if (!Number.isFinite(Number(c.amountFigure.letterSpacingEm))) c.amountFigure.letterSpacingEm = -0.05;
     return c;
+  }
+
+  /* ===== Exact Shared Leaf Geometry (Used identically in Studio Preview AND Print!) ===== */
+  const clamp = (n, lo, hi, fb) => Number.isFinite(Number(n)) ? Math.max(lo, Math.min(hi, Number(n))) : fb;
+  const sizeLabel = (w, h) => {
+    const rw = Number(w), rh = Number(h);
+    if (Math.abs(rw - 190.5) < 0.6 && Math.abs(rh - 88.9) < 0.6) return '7.5" × 3.5" BD BACH Standard';
+    if (Math.abs(rw - 203) < 0.6 && Math.abs(rh - 89) < 0.6) return '8" × 3.5" Leaf';
+    return 'Custom Size';
+  };
+  const getTkBox = wMm => {
+    const tkW = Math.min(58, Math.round(wMm * 0.29 * 10) / 10);
+    const tkLeftMm = wMm - 5.5 - tkW;
+    return { tkW, tkLeftMm, lineRightMm: tkLeftMm - 2.5 };
+  };
+  function leafBgHtml(cal, wMm, hMm, chequeNo) {
+    const bank = cal.bankDetails || {};
+    const { tkW, lineRightMm } = getTkBox(wMm);
+    const lineRightGap = (wMm - lineRightMm).toFixed(1);
+    const acDigits = String(bank.accountNumber || '').replace(/[^0-9]/g, '');
+    return `<div class="chk-bg-leaf" style="position:absolute;inset:0;width:${wMm}mm;height:${hMm}mm;pointer-events:none;box-sizing:border-box">
+      <div style="position:absolute;left:5.5mm;top:4.5mm;display:flex;align-items:center;gap:2.5mm">
+        <div style="width:8.5mm;height:8.5mm;background:#fff;border:0.3mm solid #cbd5e1;border-radius:1mm;display:flex;align-items:center;justify-content:center;padding:0.5mm;box-sizing:border-box">
+          <img src="${TBL_LOGO}" alt="Logo" style="width:100%;height:100%;object-fit:contain">
+        </div>
+        <div>
+          <div style="font-size:10pt;font-weight:700;color:#022c22;font-family:Georgia,serif;line-height:1.15">${esc(bank.bankName)}</div>
+          ${bank.bankNameBn ? `<div style="font-size:7.2pt;color:#064e3b;font-weight:600;font-family:'Noto Sans Bengali',sans-serif;line-height:1.15">${esc(bank.bankNameBn)}</div>` : ''}
+          <div style="font-size:6.6pt;color:#475569;line-height:1.15">${esc(bank.branchName)}</div>
+        </div>
+      </div>
+      <div style="position:absolute;right:5.5mm;top:5.5mm;display:flex;align-items:center;gap:1.5mm">
+        <span style="font-size:7pt;font-weight:700;color:#334155;font-family:Arial,sans-serif">DATE</span>
+        <div style="display:flex;align-items:center">
+          ${Array.from({ length: 8 }).map((_, i) => `<div style="width:5mm;height:6.2mm;border:0.3mm solid #64748b;background:rgba(255,255,255,.78);font-size:5.2pt;color:#94a3b8;display:flex;align-items:flex-end;justify-content:center;padding-bottom:0.4mm;margin-right:${i === 7 ? '0' : (i === 1 || i === 3 ? '2.1mm' : '0.7mm')};box-sizing:border-box;font-family:Arial,sans-serif">${i < 2 ? 'D' : i < 4 ? 'M' : 'Y'}</div>`).join('')}
+        </div>
+      </div>
+      <div style="position:absolute;left:5.5mm;top:27.8mm;font-size:8pt;font-weight:700;color:#1e293b;font-family:Georgia,serif;line-height:1;white-space:nowrap">Pay To</div>
+      <div style="position:absolute;left:19mm;right:5.5mm;top:32.5mm;border-bottom:0.3mm solid #64748b"></div>
+      <div style="position:absolute;right:5.5mm;top:28.4mm;font-size:6.3pt;color:#64748b;font-family:'Noto Sans Bengali',Georgia,serif;font-style:italic;line-height:1;white-space:nowrap">অথবা বাহককে / Or Bearer</div>
+      <div style="position:absolute;left:5.5mm;top:39.8mm;font-size:7.5pt;font-weight:700;color:#1e293b;font-family:Georgia,serif;line-height:1;white-space:nowrap">The Sum of Taka</div>
+      <div style="position:absolute;left:32mm;right:${lineRightGap}mm;top:44.5mm;border-bottom:0.3mm solid #64748b"></div>
+      <div style="position:absolute;left:5.5mm;right:${lineRightGap}mm;top:54.5mm;border-bottom:0.3mm solid #64748b"></div>
+      <div style="position:absolute;right:5.5mm;top:36.5mm;width:${tkW}mm;height:10mm;border:0.35mm solid #475569;background:rgba(255,255,255,.72);border-radius:1mm;display:flex;align-items:center;padding:0 2mm;box-sizing:border-box"><span style="font-size:9pt;font-weight:700;color:#334155;font-family:Georgia,serif;line-height:1">Tk</span></div>
+      <div style="position:absolute;left:5.5mm;bottom:9.5mm;color:#475569;font-size:6.6pt;line-height:1.25">
+        <div style="font-family:monospace;font-size:6.4pt">A/C No: ${esc(bank.accountNumber)}</div>
+        <div style="font-weight:700;color:#1e293b;text-transform:uppercase">A/C HOLDER: ${esc(bank.accountName)}</div>
+      </div>
+      <div style="position:absolute;right:5.5mm;bottom:9.5mm;text-align:right;font-size:6.6pt;line-height:1.2">
+        <div style="font-size:5.6pt;font-style:italic;color:#64748b;margin-bottom:4mm">Please Sign Above This Line</div>
+        <div style="width:36mm;border-top:0.3mm solid #334155;padding-top:0.6mm;font-weight:700;color:#1e293b">${esc(bank.signatoryTitle)}</div>
+      </div>
+      <div style="position:absolute;left:5.5mm;right:5.5mm;bottom:2.8mm;border-top:0.25mm solid #cbd5e1;padding-top:0.8mm;text-align:center;font-family:monospace;font-size:6.3pt;letter-spacing:0.6mm;color:#475569;line-height:1">⑈${esc(chequeNo || '784019')}⑈ ${esc(acDigits)}⑈ 0021 ⑈10</div>
+    </div>`;
   }
 
   /* ===== Draft Persistence (Keep last work; empty by default or after Reset) ===== */
@@ -362,8 +419,8 @@
   /* ===== 1:1 Print Output (Uses App's Native #printArea + window.print()) ===== */
   function buildPrintHtml(mode) {
     const cal = CHK.cal, bank = cal.bankDetails;
-    const wMm = Number(cal.chequeWidthMm) || 203;
-    const hMm = Number(cal.chequeHeightMm) || 89;
+    const wMm = Number(cal.chequeWidthMm) || 190.5;
+    const hMm = Number(cal.chequeHeightMm) || 88.9;
     const gx = Number(cal.globalOffsetX) || 0;
     const gy = Number(cal.globalOffsetY) || 0;
     const dBoxes = CHK.digits.slice(0, 8);
@@ -372,52 +429,7 @@
     const wl = layoutWords2Lines(wrapWords(), cal);
     const wt = cal.globalBold === false ? '400' : '700';
 
-    const voucherBg = mode === 'full-voucher' ? `
-      <div class="chk-bg-leaf" style="position:absolute;inset:0;padding:3%;display:flex;flex-direction:column;justify-content:space-between;pointer-events:none;box-sizing:border-box">
-        <div style="display:flex;align-items:flex-start;justify-content:space-between">
-          <div style="display:flex;align-items:center;gap:2.5mm">
-            <div style="width:8mm;height:8mm;background:#fff;border:1px solid #cbd5e1;border-radius:1mm;display:flex;align-items:center;justify-content:center;padding:0.5mm;box-sizing:border-box">
-              <img src="${TBL_LOGO}" alt="TBL" style="width:100%;height:100%;object-fit:contain">
-            </div>
-            <div>
-              <div style="font-size:10pt;font-weight:700;color:#022c22;font-family:Georgia,serif;line-height:1.1">${esc(bank.bankName)}</div>
-              ${bank.bankNameBn ? `<div style="font-size:7.5pt;color:#064e3b;font-weight:600;line-height:1.1">${esc(bank.bankNameBn)}</div>` : ''}
-              <div style="font-size:6.8pt;color:#475569">${esc(bank.branchName)}</div>
-            </div>
-          </div>
-          <div style="display:flex;align-items:center;gap:1mm">
-            <span style="font-size:6.8pt;font-weight:700;color:#334155">DATE</span>
-            <div style="display:flex;align-items:center;gap:0.4mm">
-              ${Array.from({ length: 8 }).map((_, i) => `<div style="width:4.4mm;height:5mm;border:0.3mm solid #64748b;background:rgba(255,255,255,.7);font-size:5.5pt;color:#94a3b8;display:flex;align-items:flex-end;justify-content:center;padding-bottom:0.4mm;margin-right:${i === 1 || i === 3 ? '1.2mm' : '0'}">${i < 2 ? 'D' : i < 4 ? 'M' : 'Y'}</div>`).join('')}
-            </div>
-          </div>
-        </div>
-        <div style="margin:auto 0;display:flex;flex-direction:column;gap:4mm">
-          <div style="display:flex;align-items:baseline;gap:2mm">
-            <span style="font-size:8pt;font-weight:700;color:#1e293b;font-family:Georgia,serif;white-space:nowrap">Pay To</span>
-            <div style="flex:1;border-bottom:0.3mm solid #64748b;position:relative;height:4mm"><span style="position:absolute;right:0;bottom:0.4mm;font-size:6.5pt;color:#64748b;font-style:italic">অথবা বাহককে / Or Bearer</span></div>
-          </div>
-          <div style="display:flex;flex-direction:column;gap:3.5mm">
-            <div style="display:flex;align-items:baseline;gap:2mm">
-              <span style="font-size:7.5pt;font-weight:700;color:#1e293b;font-family:Georgia,serif;white-space:nowrap">The Sum of Taka</span>
-              <div style="flex:1;border-bottom:0.3mm solid #64748b;height:4mm"></div>
-              <div style="width:55mm;height:8.5mm;border:0.35mm solid #475569;background:rgba(255,255,255,.65);border-radius:1mm;display:flex;align-items:center;padding:0 1.5mm;box-sizing:border-box"><span style="font-size:8.5pt;font-weight:700;color:#334155;font-family:Georgia,serif">Tk</span></div>
-            </div>
-            <div style="width:68%;border-bottom:0.3mm solid #64748b;height:2.5mm"></div>
-          </div>
-        </div>
-        <div style="display:flex;align-items:flex-end;justify-content:space-between;font-size:6.8pt;color:#475569">
-          <div>
-            <div style="font-family:monospace;font-size:6.5pt">A/C No: ${esc(bank.accountNumber)}</div>
-            <div style="font-weight:700;color:#1e293b;text-transform:uppercase">A/C Holder: ${esc(bank.accountName)}</div>
-          </div>
-          <div style="text-align:right">
-            <div style="font-size:5.8pt;font-style:italic;color:#64748b;margin-bottom:4mm">Please Sign Above This Line</div>
-            <div style="width:36mm;border-top:0.3mm solid #334155;padding-top:0.5mm;font-weight:700;color:#1e293b">${esc(bank.signatoryTitle)}</div>
-          </div>
-        </div>
-        <div style="border-top:0.25mm solid #cbd5e1;padding-top:0.6mm;text-align:center;font-family:monospace;font-size:6.5pt;letter-spacing:0.6mm;color:#475569">⑈${esc(CHK.chequeNumber || '784019')}⑈ ${esc(String(bank.accountNumber || '').replace(/[^0-9]/g, ''))}⑈ 0021 ⑈10</div>
-      </div>` : '';
+    const voucherBg = mode === 'full-voucher' ? leafBgHtml(cal, wMm, hMm, CHK.chequeNumber) : '';
 
     const gridBg = mode === 'test-grid' ? `
       <div style="position:absolute;inset:0;pointer-events:none">
@@ -426,7 +438,7 @@
         ${Array.from({ length: Math.floor(wMm / 10) }).map((_, i) => `<div style="position:absolute;left:${(i + 1) * 10}mm;top:0;bottom:0;border-right:0.25mm solid #94a3b8;font-size:5.5pt;color:#64748b;padding-top:1mm">${(i + 1) * 10}mm</div>`).join('')}
       </div>` : '';
 
-    const dHtml = cal.date.enabled ? `<div class="chk-pr-el" style="left:${cal.date.x + gx}mm;top:${cal.date.y + gy}mm;display:flex;align-items:center">${dBoxes.map((dg, i) => `<span style="display:inline-block;width:${cal.date.digitSpacingMm}mm;margin-right:${i === 1 || i === 3 ? '1.5mm' : '0'};text-align:center;font-size:${cal.date.fontSize}pt;font-family:${getFont(cal.date.fontFamily)};font-weight:${wt};line-height:1;color:#000">${esc(dg)}</span>`).join('')}</div>` : '';
+    const dHtml = cal.date.enabled ? `<div class="chk-pr-el" style="left:${cal.date.x + gx}mm;top:${cal.date.y + gy}mm;display:flex;align-items:center">${dBoxes.map((dg, i) => `<span style="display:inline-block;width:${cal.date.digitSpacingMm}mm;margin-right:${i === 1 || i === 3 ? '1.4mm' : '0'};text-align:center;font-size:${cal.date.fontSize}pt;font-family:${getFont(cal.date.fontFamily)};font-weight:${wt};line-height:1;color:#000">${esc(dg)}</span>`).join('')}</div>` : '';
 
     const acHtml = (CHK.isAcPayee && cal.acPayee.enabled) ? `<div class="chk-pr-el" style="left:${cal.acPayee.x + gx}mm;top:${cal.acPayee.y + gy}mm;transform-origin:top left;transform:rotate(${cal.acPayee.orientation === 'diagonal' ? -25 : 0}deg);font-size:${cal.acPayee.fontSize}pt;font-family:${getFont('mono')};font-weight:700;color:#000;border-top:0.5mm solid #000;border-bottom:0.5mm solid #000;padding:0.8mm 2mm;line-height:1;white-space:nowrap">// A/C PAYEE ONLY //</div>` : '';
 
@@ -441,8 +453,8 @@
 
   function triggerPrint(mode, saveRec) {
     const cal = CHK.cal;
-    const wMm = Number(cal.chequeWidthMm) || 203;
-    const hMm = Number(cal.chequeHeightMm) || 89;
+    const wMm = Number(cal.chequeWidthMm) || 190.5;
+    const hMm = Number(cal.chequeHeightMm) || 88.9;
 
     if (saveRec) {
       const num = parseFloat(String(CHK.rawAmount || '').replace(/,/g, '')) || 0;
@@ -492,9 +504,10 @@
     let curPaper = 'leaf';
     pa.classList.add('pp-active');
     const setPageRule = () => {
+      const hideBar = '.no-pr,.chk-pp-bar{display:none!important}.chk-pp-shell{height:auto!important;display:block!important;background:#fff!important}.chk-pp-stage{padding:0!important;margin:0!important;display:block!important;overflow:visible!important}.chk-pp-sheet{box-shadow:none!important;border:0!important;margin:0!important}';
       ps.textContent = curPaper === 'a4'
-        ? `@page{size:A4 portrait;margin:0mm!important}@media print{html,body{margin:0!important;padding:0!important;background:#fff!important}#printArea{position:static!important;overflow:visible!important;background:#fff!important}}`
-        : `@page{size:${wMm}mm ${hMm}mm;margin:0mm!important}@media print{html,body{margin:0!important;padding:0!important;width:${wMm}mm!important;height:${hMm}mm!important;overflow:hidden!important;background:#fff!important}#printArea{margin:0!important;padding:0!important;position:static!important;overflow:hidden!important;background:#fff!important}}`;
+        ? `@page{size:A4 portrait;margin:0mm!important}@media print{html,body{margin:0!important;padding:0!important;background:#fff!important}#printArea{margin:0!important;padding:0!important;position:static!important;overflow:visible!important;background:#fff!important}${hideBar}}`
+        : `@page{size:${wMm}mm ${hMm}mm;margin:0mm!important}@media print{html,body{margin:0!important;padding:0!important;width:${wMm}mm!important;height:${hMm}mm!important;overflow:hidden!important;background:#fff!important}#printArea{margin:0!important;padding:0!important;position:static!important;overflow:hidden!important;background:#fff!important}${hideBar}}`;
     };
     setPageRule();
     pa.innerHTML = `<div class="chk-pp-shell">
@@ -551,83 +564,101 @@
     runPrint();
   }
 
-  /* ===== Live Preview DOM Patchers (ZERO Full Re-Render, Zero Hang, Zero Shift) ===== */
+  /* ===== Live Preview DOM Patchers (Exact True mm/pt Units — 100% Identical to Print!) ===== */
   function patchPreviewCanvas(root) {
     const canvas = $('#chkCanvas', root);
-    if (!canvas) return;
+    const leafBox = $('#chkLeafBox', root);
+    if (!canvas || !leafBox) return;
     const cal = CHK.cal;
+    const wMm = Number(cal.chequeWidthMm) || 190.5;
+    const hMm = Number(cal.chequeHeightMm) || 88.9;
     const rect = canvas.getBoundingClientRect();
-    const wMm = Number(cal.chequeWidthMm) || 203;
-    const pxPerMm = rect.width > 0 ? rect.width / wMm : 3.78;
-    const ptPx = pt => Number(pt) * PT_TO_MM * pxPerMm; // EXACT 1:1 pt -> mm -> px
+
+    // Keep exact true millimeter box scaled uniformly to fit preview width
+    leafBox.style.width = wMm + 'mm';
+    leafBox.style.height = hMm + 'mm';
+    const natW = leafBox.offsetWidth || (wMm * 96 / 25.4);
+    const scale = rect.width > 0 && natW > 0 ? (rect.width / natW) : 1;
+    leafBox.style.transform = `scale(${scale})`;
+
+    // Sync voucher background when bank details, size, or cheque no changes
+    const bgWrap = $('#chkLeafBgWrap', leafBox);
+    if (bgWrap && CHK.previewMode !== 'print-only') {
+      const b = cal.bankDetails || {};
+      const sig = `${wMm}|${hMm}|${b.bankName}|${b.bankNameBn}|${b.branchName}|${b.accountName}|${b.accountNumber}|${b.signatoryTitle}|${CHK.chequeNumber}`;
+      if (bgWrap.dataset.sig !== sig) {
+        bgWrap.dataset.sig = sig;
+        bgWrap.innerHTML = leafBgHtml(cal, wMm, hMm, CHK.chequeNumber);
+      }
+    }
 
     const wt = cal.globalBold === false ? '400' : '700';
 
-    // 1. Date
-    const dEl = $('[data-cel="date"]', canvas);
+    // 1. Date (EXACT same mm/pt CSS as buildPrintHtml!)
+    const dEl = $('[data-cel="date"]', leafBox);
     if (dEl) {
       dEl.style.display = cal.date.enabled ? 'flex' : 'none';
-      dEl.style.left = (cal.date.x * pxPerMm) + 'px';
-      dEl.style.top = (cal.date.y * pxPerMm) + 'px';
+      dEl.style.left = cal.date.x + 'mm';
+      dEl.style.top = cal.date.y + 'mm';
       const spans = dEl.querySelectorAll('span');
       const dFont = getFont(cal.date.fontFamily);
-      const dFs = ptPx(cal.date.fontSize);
       spans.forEach((sp, i) => {
         sp.textContent = CHK.digits[i] || '·';
-        sp.style.fontSize = dFs + 'px';
+        sp.style.fontSize = cal.date.fontSize + 'pt';
         sp.style.fontWeight = wt;
-        sp.style.width = (cal.date.digitSpacingMm * pxPerMm) + 'px';
-        sp.style.marginRight = (i === 1 || i === 3) ? (1.5 * pxPerMm) + 'px' : '0px';
+        sp.style.width = cal.date.digitSpacingMm + 'mm';
+        sp.style.marginRight = (i === 1 || i === 3) ? '1.4mm' : '0';
         sp.style.fontFamily = dFont;
+        sp.style.lineHeight = '1';
       });
     }
 
     // 2. A/C Payee
-    const acEl = $('[data-cel="acPayee"]', canvas);
+    const acEl = $('[data-cel="acPayee"]', leafBox);
     if (acEl) {
       acEl.style.display = (CHK.isAcPayee && cal.acPayee.enabled) ? 'block' : 'none';
-      acEl.style.left = (cal.acPayee.x * pxPerMm) + 'px';
-      acEl.style.top = (cal.acPayee.y * pxPerMm) + 'px';
+      acEl.style.left = cal.acPayee.x + 'mm';
+      acEl.style.top = cal.acPayee.y + 'mm';
       acEl.style.transformOrigin = 'top left';
       acEl.style.transform = `rotate(${cal.acPayee.orientation === 'diagonal' ? -25 : 0}deg)`;
-      acEl.style.fontSize = ptPx(cal.acPayee.fontSize) + 'px';
-      acEl.style.padding = `${0.8 * pxPerMm}px ${2 * pxPerMm}px`;
-      acEl.style.borderTopWidth = Math.max(1, 0.5 * pxPerMm) + 'px';
-      acEl.style.borderBottomWidth = Math.max(1, 0.5 * pxPerMm) + 'px';
+      acEl.style.fontSize = cal.acPayee.fontSize + 'pt';
+      acEl.style.padding = '0.8mm 2mm';
+      acEl.style.borderTopWidth = '0.5mm';
+      acEl.style.borderBottomWidth = '0.5mm';
     }
 
     // 3. Payee
-    const pyEl = $('[data-cel="payee"]', canvas);
+    const pyEl = $('[data-cel="payee"]', leafBox);
     if (pyEl) {
       pyEl.style.display = cal.payee.enabled ? 'block' : 'none';
-      pyEl.style.left = (cal.payee.x * pxPerMm) + 'px';
-      pyEl.style.top = (cal.payee.y * pxPerMm) + 'px';
-      pyEl.style.fontSize = ptPx(cal.payee.fontSize) + 'px';
+      pyEl.style.left = cal.payee.x + 'mm';
+      pyEl.style.top = cal.payee.y + 'mm';
+      pyEl.style.fontSize = cal.payee.fontSize + 'pt';
       pyEl.style.fontWeight = wt;
       pyEl.style.fontFamily = getFont(cal.payee.fontFamily);
       pyEl.textContent = wrapPayee();
     }
 
-    // 4 & 5. Amount Words Line 1 & Line 2 (True Pixel-Measured Auto-Fit — ZERO gap on Line 1, NEVER crosses Tk box!)
+    // 4 & 5. Amount Words Line 1 & Line 2
     const wl = layoutWords2Lines(wrapWords(), cal);
-    const w1El = $('[data-cel="amountWordsLine1"]', canvas);
+    const w1El = $('[data-cel="amountWordsLine1"]', leafBox);
     if (w1El) {
       w1El.style.display = (cal.amountWordsLine1.enabled && wl.line1) ? 'block' : 'none';
-      w1El.style.left = (cal.amountWordsLine1.x * pxPerMm) + 'px';
-      w1El.style.top = (cal.amountWordsLine1.y * pxPerMm) + 'px';
-      w1El.style.fontSize = ptPx(wl.fontPt) + 'px';
+      w1El.style.left = cal.amountWordsLine1.x + 'mm';
+      w1El.style.top = cal.amountWordsLine1.y + 'mm';
+      w1El.style.fontSize = wl.fontPt + 'pt';
       w1El.style.fontWeight = wt;
       w1El.style.letterSpacing = wl.ls1 + 'em';
       w1El.style.wordSpacing = wl.ws1 + 'em';
       w1El.style.fontFamily = getFont(cal.amountWordsLine1.fontFamily);
       w1El.textContent = wl.line1;
     }
-    const w2El = $('[data-cel="amountWordsLine2"]', canvas);
+    const w2El = $('[data-cel="amountWordsLine2"]', leafBox);
     if (w2El) {
       w2El.style.display = (cal.amountWordsLine2.enabled && wl.line2) ? 'block' : 'none';
-      w2El.style.left = (cal.amountWordsLine2.x * pxPerMm) + 'px';
-      w2El.style.top = (cal.amountWordsLine2.y * pxPerMm) + 'px';
-      w2El.style.fontSize = ptPx(wl.fontPt) + 'px';
+      w2El.style.left = cal.amountWordsLine2.x + 'mm';
+      w2El.style.top = cal.amountWordsLine2.y + 'mm';
+      w2El.style.fontSize = wl.fontPt + 'pt';
       w2El.style.fontWeight = wt;
       w2El.style.letterSpacing = wl.ls2 + 'em';
       w2El.style.wordSpacing = wl.ws2 + 'em';
@@ -636,13 +667,13 @@
     }
 
     // 6. Amount Figure
-    const amtEl = $('[data-cel="amountFigure"]', canvas);
+    const amtEl = $('[data-cel="amountFigure"]', leafBox);
     const amtLs = Number.isFinite(Number(cal.amountFigure.letterSpacingEm)) ? Number(cal.amountFigure.letterSpacingEm) : -0.05;
     if (amtEl) {
       amtEl.style.display = cal.amountFigure.enabled ? 'block' : 'none';
-      amtEl.style.left = (cal.amountFigure.x * pxPerMm) + 'px';
-      amtEl.style.top = (cal.amountFigure.y * pxPerMm) + 'px';
-      amtEl.style.fontSize = ptPx(cal.amountFigure.fontSize) + 'px';
+      amtEl.style.left = cal.amountFigure.x + 'mm';
+      amtEl.style.top = cal.amountFigure.y + 'mm';
+      amtEl.style.fontSize = cal.amountFigure.fontSize + 'pt';
       amtEl.style.fontWeight = wt;
       amtEl.style.letterSpacing = amtLs + 'em';
       amtEl.style.fontVariantNumeric = 'tabular-nums';
@@ -795,7 +826,7 @@
       v.innerHTML = `<div class="chk-wrap">
         <div class="chk-top card">
           <div class="chk-brand">
-            <img src="${TBL_LOGO}" alt="TBL" class="chk-logo">
+            <img src="${TBL_LOGO}" alt="Logo" class="chk-logo">
             <div>
               <b>CSD Check Printer</b>
               <small>${esc(bank.bankName)} · A/C: <span class="chk-ac">${esc(bank.accountName)}</span></small>
@@ -932,8 +963,8 @@
             <div class="chk-stage">
               <div class="chk-stage-hd">
                 <div class="chk-stage-ttl">
-                  <span>TBL CHEQUE LIVE VIEW & DRAG ALIGNMENT</span>
-                  <span class="chk-dim">${cal.chequeWidthMm} × ${cal.chequeHeightMm} mm (8&quot; × 3.5&quot; BB Standard)</span>
+                  <span>${esc((bank.bankName || 'CHEQUE').toUpperCase())} LIVE VIEW & DRAG ALIGNMENT</span>
+                  <span class="chk-dim" id="chkDimBadge">${cal.chequeWidthMm} × ${cal.chequeHeightMm} mm (${sizeLabel(cal.chequeWidthMm, cal.chequeHeightMm)})</span>
                 </div>
                 <div class="seg chk-pmodes">
                   <button type="button" data-pm="full" class="${CHK.previewMode === 'full' ? 'on' : ''}">Full Cheque</button>
@@ -941,41 +972,29 @@
                 </div>
               </div>
 
+              <div class="chk-size-bar">
+                <span class="chk-sz-lbl">${lang === 'bn' ? 'চেক সাইজ:' : 'Cheque Size:'}</span>
+                <select id="chkSizePreset" aria-label="Cheque Size Preset">
+                  <option value="bd" ${(Math.abs(cal.chequeWidthMm - 190.5) < 0.6 && Math.abs(cal.chequeHeightMm - 88.9) < 0.6) ? 'selected' : ''}>BD Standard (190.5×88.9 mm)</option>
+                  <option value="leaf8" ${(Math.abs(cal.chequeWidthMm - 203) < 0.6 && Math.abs(cal.chequeHeightMm - 89) < 0.6) ? 'selected' : ''}>8" Leaf (203×89 mm)</option>
+                  <option value="custom" ${!((Math.abs(cal.chequeWidthMm - 190.5) < 0.6 && Math.abs(cal.chequeHeightMm - 88.9) < 0.6) || (Math.abs(cal.chequeWidthMm - 203) < 0.6 && Math.abs(cal.chequeHeightMm - 89) < 0.6)) ? 'selected' : ''}>Custom (mm)</option>
+                </select>
+                <label class="chk-sz-in"><span>W</span><input type="number" step="0.5" min="120" max="280" id="chkWMm" value="${cal.chequeWidthMm}"><em>mm</em></label>
+                <span class="chk-sz-x">×</span>
+                <label class="chk-sz-in"><span>H</span><input type="number" step="0.5" min="60" max="150" id="chkHMm" value="${cal.chequeHeightMm}"><em>mm</em></label>
+              </div>
+
               <div class="chk-canvas-wrap">
                 <div id="chkCanvas" class="chk-canvas ${CHK.previewMode === 'print-only' ? 'plain' : 'guilloche'}" style="aspect-ratio:${cal.chequeWidthMm} / ${cal.chequeHeightMm}">
-                  ${CHK.previewMode !== 'print-only' ? `<div class="chk-leaf-bg">
-                    <div class="chk-lf-top">
-                      <div class="chk-lf-bank">
-                        <div class="chk-lf-logo"><img src="${TBL_LOGO}" alt="TBL"></div>
-                        <div>
-                          <div class="chk-lf-bname">${esc(bank.bankName)}</div>
-                          ${bank.bankNameBn ? `<div class="chk-lf-bbn">${esc(bank.bankNameBn)}</div>` : ''}
-                          <div class="chk-lf-br">${esc(bank.branchName)}</div>
-                        </div>
-                      </div>
-                      <div class="chk-lf-datebox">
-                        <span>DATE</span>
-                        <div>${Array.from({ length: 8 }).map((_, i) => `<b class="${i === 1 || i === 3 ? 'sp' : ''}">${i < 2 ? 'D' : i < 4 ? 'M' : 'Y'}</b>`).join('')}</div>
-                      </div>
-                    </div>
-                    <div class="chk-lf-mid">
-                      <div class="chk-lf-line"><span>Pay To</span><div><em>অথবা বাহককে / Or Bearer</em></div></div>
-                      <div class="chk-lf-line"><span>The Sum of Taka</span><div></div><div class="chk-lf-tk">Tk</div></div>
-                      <div class="chk-lf-line2"></div>
-                    </div>
-                    <div class="chk-lf-bot">
-                      <div><small>A/C No: ${esc(bank.accountNumber)}</small><b>A/C Holder: ${esc(bank.accountName)}</b></div>
-                      <div class="chk-lf-sig"><small>Please Sign Above This Line</small><b>${esc(bank.signatoryTitle)}</b></div>
-                    </div>
-                    <div class="chk-lf-micr">⑈${esc(CHK.chequeNumber || '784019')}⑈ ${esc(String(bank.accountNumber || '').replace(/[^0-9]/g, ''))}⑈ 0021 ⑈10</div>
-                  </div>` : ''}
-
-                  <div class="chk-el" data-cel="date">${Array.from({ length: 8 }).map(() => '<span></span>').join('')}</div>
-                  <div class="chk-el chk-el-ac" data-cel="acPayee">// A/C PAYEE ONLY //</div>
-                  <div class="chk-el" data-cel="payee"></div>
-                  <div class="chk-el" data-cel="amountWordsLine1"></div>
-                  <div class="chk-el" data-cel="amountWordsLine2"></div>
-                  <div class="chk-el" data-cel="amountFigure"></div>
+                  <div id="chkLeafBox" class="chk-leaf-box ${CHK.previewMode === 'print-only' ? '' : 'guilloche'}" style="width:${cal.chequeWidthMm}mm;height:${cal.chequeHeightMm}mm">
+                    ${CHK.previewMode !== 'print-only' ? `<div id="chkLeafBgWrap" class="chk-leaf-bg-wrap"></div>` : ''}
+                    <div class="chk-el" data-cel="date">${Array.from({ length: 8 }).map(() => '<span></span>').join('')}</div>
+                    <div class="chk-el chk-el-ac" data-cel="acPayee">// A/C PAYEE ONLY //</div>
+                    <div class="chk-el" data-cel="payee"></div>
+                    <div class="chk-el" data-cel="amountWordsLine1"></div>
+                    <div class="chk-el" data-cel="amountWordsLine2"></div>
+                    <div class="chk-el" data-cel="amountFigure"></div>
+                  </div>
                 </div>
               </div>
 
@@ -1043,6 +1062,44 @@
         });
         return;
       }
+
+      // Bind inline Cheque Size bar & Scan Background controls
+      const szPreset = $('#chkSizePreset', v);
+      const wIn = $('#chkWMm', v);
+      const hIn = $('#chkHMm', v);
+      const dimBadge = $('#chkDimBadge', v);
+      const applyChequeSize = (w, h, syncInputs) => {
+        const nw = Number(clamp(w, 120, 280, CHK.cal.chequeWidthMm || 190.5).toFixed(1));
+        const nh = Number(clamp(h, 60, 150, CHK.cal.chequeHeightMm || 88.9).toFixed(1));
+        CHK.cal.chequeWidthMm = nw;
+        CHK.cal.chequeHeightMm = nh;
+        if (syncInputs) {
+          if (wIn) wIn.value = nw;
+          if (hIn) hIn.value = nh;
+        }
+        const cv = $('#chkCanvas', v);
+        if (cv) cv.style.aspectRatio = `${nw} / ${nh}`;
+        if (dimBadge) dimBadge.textContent = `${nw} × ${nh} mm (${sizeLabel(nw, nh)})`;
+        if (szPreset) {
+          if (Math.abs(nw - 190.5) < 0.6 && Math.abs(nh - 88.9) < 0.6) szPreset.value = 'bd';
+          else if (Math.abs(nw - 203) < 0.6 && Math.abs(nh - 89) < 0.6) szPreset.value = 'leaf8';
+          else szPreset.value = 'custom';
+        }
+        persistCal();
+        patchPreviewCanvas(v);
+      };
+      if (szPreset) {
+        szPreset.onchange = e => {
+          const val = e.target.value;
+          if (val === 'bd') applyChequeSize(190.5, 88.9, true);
+          else if (val === 'leaf8') applyChequeSize(203, 89, true);
+          else if (wIn) { wIn.focus(); wIn.select(); }
+        };
+      }
+      if (wIn) wIn.oninput = () => { const n = parseFloat(wIn.value); if (Number.isFinite(n) && n >= 120 && n <= 280) applyChequeSize(n, CHK.cal.chequeHeightMm, false); };
+      if (hIn) hIn.oninput = () => { const n = parseFloat(hIn.value); if (Number.isFinite(n) && n >= 60 && n <= 150) applyChequeSize(CHK.cal.chequeWidthMm, n, false); };
+      if (wIn) wIn.onchange = () => applyChequeSize(wIn.value, CHK.cal.chequeHeightMm, true);
+      if (hIn) hIn.onchange = () => applyChequeSize(CHK.cal.chequeWidthMm, hIn.value, true);
 
       // Bind editor: BUG-FREE 8-box Date input (zero re-render, zero hang!)
       const dInputs = $$('#chkDigitsRow input[data-di]', v);
@@ -1275,10 +1332,12 @@
           const key = el.dataset.cel;
           CHK.selectedKey = key;
           const rect = canvas.getBoundingClientRect();
-          const wMm = Number(CHK.cal.chequeWidthMm) || 203;
-          const pxPerMm = rect.width / wMm;
-          const curMmX = (e.clientX - rect.left) / pxPerMm;
-          const curMmY = (e.clientY - rect.top) / pxPerMm;
+          const wMm = Number(CHK.cal.chequeWidthMm) || 190.5;
+          const hMm = Number(CHK.cal.chequeHeightMm) || 88.9;
+          const pxPerMmX = rect.width / wMm;
+          const pxPerMmY = rect.height / hMm;
+          const curMmX = (e.clientX - rect.left) / pxPerMmX;
+          const curMmY = (e.clientY - rect.top) / pxPerMmY;
           dragging = {
             key, el,
             ox: curMmX - Number(CHK.cal[key].x),
@@ -1290,11 +1349,10 @@
         el.onpointermove = e => {
           if (!dragging || dragging.el !== el) return;
           const rect = canvas.getBoundingClientRect();
-          const wMm = Number(CHK.cal.chequeWidthMm) || 203;
-          const hMm = Number(CHK.cal.chequeHeightMm) || 89;
-          const pxPerMm = rect.width / wMm;
-          const tx = (e.clientX - rect.left) / pxPerMm - dragging.ox;
-          const ty = (e.clientY - rect.top) / pxPerMm - dragging.oy;
+          const wMm = Number(CHK.cal.chequeWidthMm) || 190.5;
+          const hMm = Number(CHK.cal.chequeHeightMm) || 88.9;
+          const tx = (e.clientX - rect.left) / (rect.width / wMm) - dragging.ox;
+          const ty = (e.clientY - rect.top) / (rect.height / hMm) - dragging.oy;
           CHK.cal[dragging.key].x = Math.max(0, Math.min(wMm - 4, Number(tx.toFixed(1))));
           CHK.cal[dragging.key].y = Math.max(0, Math.min(hMm - 2, Number(ty.toFixed(1))));
           patchPreviewCanvas(v);
