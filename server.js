@@ -1578,8 +1578,8 @@ app.get('/api/print-view/:id', (req, res) => {
   res.send(renderPrintPreviewPage(item));
 });
 const renderChequePrintPage = ({ html, wMm, hMm, title, lang }) => {
-  const w = Math.max(100, Math.min(300, Number(wMm) || 203));
-  const h = Math.max(50, Math.min(180, Number(hMm) || 89));
+  const w = Math.max(100, Math.min(300, Number(wMm) || 190.5));
+  const h = Math.max(50, Math.min(180, Number(hMm) || 88.9));
   const isBn = lang === 'bn';
   const safeTitle = String(title || 'Print Cheque').replace(/[<>&"]/g, '');
   return `<!DOCTYPE html>
@@ -1587,11 +1587,12 @@ const renderChequePrintPage = ({ html, wMm, hMm, title, lang }) => {
 <head>
 <meta charset="utf-8">
 <title>${safeTitle}</title>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Courier+Prime:wght@400;700&family=EB+Garamond:wght@400;600;700&family=JetBrains+Mono:wght@400;600;700&family=Playfair+Display:wght@400;600;700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Courier+Prime:wght@400;700&family=EB+Garamond:wght@400;600;700&family=JetBrains+Mono:wght@400;600;700&family=Noto+Sans+Bengali:wght@400;500;600;700;800&family=Playfair+Display:wght@400;600;700&display=swap">
 <style id="chkPageStyle">@page{size:${w}mm ${h}mm;margin:0mm!important}</style>
 <style>
   *{box-sizing:border-box}
-  body{margin:0;padding:0;background:#e2e8f0;font-family:system-ui,-apple-system,"Noto Sans Bengali",sans-serif;color:#0f172a}
+  html,body{margin:0;padding:0}
+  body{background:#e2e8f0;font-family:system-ui,-apple-system,"Noto Sans Bengali",sans-serif;color:#0f172a}
   .bar{position:sticky;top:0;z-index:50;background:#fff;border-bottom:1px solid #cbd5e1;box-shadow:0 2px 10px rgba(15,23,42,.08);padding:10px 16px;display:flex;flex-wrap:wrap;align-items:center;gap:10px}
   .grp{display:inline-flex;align-items:center;gap:6px;background:#f8fafc;border:1px solid #cbd5e1;border-radius:7px;padding:4px 8px;font-size:12px;font-weight:600}
   .grp select,.grp input{border:1px solid #cbd5e1;border-radius:5px;padding:3px 6px;font-size:12px;background:#fff;color:#0f172a}
@@ -1608,9 +1609,9 @@ const renderChequePrintPage = ({ html, wMm, hMm, title, lang }) => {
   .chk-print-leaf{position:relative;overflow:hidden;box-sizing:border-box;margin:0;padding:0;-webkit-print-color-adjust:exact;print-color-adjust:exact}
   .chk-pr-el{position:absolute;margin:0;padding:0;border:0;line-height:1;color:#000;white-space:nowrap;box-sizing:border-box}
   @media print{
-    body{background:#fff!important}
+    html,body{margin:0!important;padding:0!important;background:#fff!important}
     .bar{display:none!important}
-    .stage{padding:0!important;display:block!important;min-height:0!important}
+    .stage{padding:0!important;margin:0!important;display:block!important;min-height:0!important}
     .sheet{box-shadow:none!important;border:none!important;margin:0!important}
     .chk-print-leaf,.chk-bg-leaf{-webkit-print-color-adjust:exact!important;print-color-adjust:exact!important}
   }
