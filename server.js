@@ -36,7 +36,7 @@ const defaultPadProducts = [
 ];
 
 const defaults = {
-  users: [], docs: [], months: {}, salaries: {}, customers: [], parts: [], services: [], bookings: [], smsLog: [], smsMeta: {}, staff: [], letters: [], padTemplates: [],
+  users: [], docs: [], months: {}, salaries: {}, customers: [], parts: [], services: [], bookings: [], smsLog: [], smsMeta: {}, staff: [], letters: [], padTemplates: [], cheques: [], chequeCalibration: null,
   templates: [
     { id: 't1', name: 'Payment Due Reminder', text: 'প্রিয় {name}, {company}-এ আপনার {reg} গাড়ির বিল বাবদ {due} টাকা বকেয়া আছে। অনুগ্রহ করে পরিশোধ করুন।' },
     { id: 't2', name: 'Service Completed', text: 'প্রিয় {name}, আপনার {reg} গাড়ির সার্ভিস সম্পন্ন হয়েছে। গাড়ি নিয়ে যাওয়ার জন্য অনুরোধ রইল। - {company}' },
@@ -105,6 +105,8 @@ function normalizeDb(raw) {
   if (!Array.isArray(merged.staff)) merged.staff = [];
   if (!Array.isArray(merged.letters)) merged.letters = [];
   if (!Array.isArray(merged.padTemplates)) merged.padTemplates = [];
+  if (!Array.isArray(merged.cheques)) merged.cheques = [];
+  if (!merged.chequeCalibration || typeof merged.chequeCalibration !== 'object') merged.chequeCalibration = null;
   if (!Array.isArray(merged.templates)) merged.templates = defaults.templates;
   if (!merged.salaries || typeof merged.salaries !== 'object') merged.salaries = {};
   if (Object.keys(merged.salaries).length === 0) {
@@ -908,6 +910,40 @@ app.delete('/api/letters/:id', auth, async (req, res) => {
   await save(); res.json({ ok: true });
 });
 
+/* ===== CHECK PRINTER API ===== */
+app.get('/api/cheques', auth, (req, res) => res.json(db.cheques || []));
+app.post('/api/cheques', auth, async (req, res) => {
+  const d = req.body || {};
+  if (!Array.isArray(db.cheques)) db.cheques = [];
+  if (d.id) {
+    const i = db.cheques.findIndex(x => x.id === d.id);
+    if (i >= 0) {
+      db.cheques[i] = { ...db.cheques[i], ...d, updatedAt: new Date().toISOString() };
+      await save(); return res.json(db.cheques[i]);
+    }
+  }
+  const rec = {
+    ...d,
+    id: d.id || crypto.randomUUID(),
+    status: d.status || 'Issued',
+    createdAt: d.createdAt || new Date().toISOString(),
+    by: req.user.name
+  };
+  db.cheques.unshift(rec);
+  await save(); res.json(rec);
+});
+app.delete('/api/cheques/:id', auth, async (req, res) => {
+  db.cheques = (db.cheques || []).filter(x => x.id !== req.params.id);
+  await save(); res.json({ ok: true });
+});
+app.get('/api/cheque-calibration', auth, (req, res) => res.json(db.chequeCalibration || null));
+app.put('/api/cheque-calibration', auth, async (req, res) => {
+  const b = req.body;
+  if (!b || typeof b !== 'object') return res.status(400).json({ error: 'Bad calibration data' });
+  db.chequeCalibration = b;
+  await save(); res.json({ ok: true, calibration: b });
+});
+
 app.post('/api/qr-data', auth, async (req, res) => {
   try {
     const QRCode = require('qrcode');
@@ -1541,16 +1577,117 @@ app.get('/api/print-view/:id', (req, res) => {
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
   res.send(renderPrintPreviewPage(item));
 });
+const renderChequePrintPage = ({ html, wMm, hMm, title, lang }) => {
+  const w = Math.max(100, Math.min(300, Number(wMm) || 203));
+  const h = Math.max(50, Math.min(180, Number(hMm) || 89));
+  const isBn = lang === 'bn';
+  const safeTitle = String(title || 'Print Cheque').replace(/[<>&"]/g, '');
+  return `<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>${safeTitle}</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Courier+Prime:wght@400;700&family=EB+Garamond:wght@400;600;700&family=JetBrains+Mono:wght@400;600;700&family=Playfair+Display:wght@400;600;700&display=swap">
+<style id="chkPageStyle">@page{size:${w}mm ${h}mm;margin:0mm!important}</style>
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;padding:0;background:#e2e8f0;font-family:system-ui,-apple-system,"Noto Sans Bengali",sans-serif;color:#0f172a}
+  .bar{position:sticky;top:0;z-index:50;background:#fff;border-bottom:1px solid #cbd5e1;box-shadow:0 2px 10px rgba(15,23,42,.08);padding:10px 16px;display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+  .grp{display:inline-flex;align-items:center;gap:6px;background:#f8fafc;border:1px solid #cbd5e1;border-radius:7px;padding:4px 8px;font-size:12px;font-weight:600}
+  .grp select,.grp input{border:1px solid #cbd5e1;border-radius:5px;padding:3px 6px;font-size:12px;background:#fff;color:#0f172a}
+  .grp input{width:54px;text-align:center}
+  .btn{padding:7px 14px;border-radius:7px;border:1px solid #cbd5e1;background:#fff;color:#0f172a;font-weight:700;font-size:13px;cursor:pointer}
+  .btn.pri{background:#0f5132;border-color:#0f5132;color:#fff}
+  .btn.pri:hover{background:#0b3d25}
+  .btn.cancel{border-color:#fca5a5;color:#dc2626}
+  .btn.cancel:hover{background:#fef2f2}
+  .stage{padding:26px 16px;display:flex;justify-content:center;align-items:flex-start;min-height:calc(100vh - 60px)}
+  .sheet{background:#fff;box-shadow:0 8px 30px rgba(15,23,42,.18);position:relative;overflow:hidden;border:1px solid #cbd5e1}
+  .sheet.a4{width:210mm;height:297mm}
+  .sheet.leaf{width:${w}mm;height:${h}mm}
+  .chk-print-leaf{position:relative;overflow:hidden;box-sizing:border-box;margin:0;padding:0;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  .chk-pr-el{position:absolute;margin:0;padding:0;border:0;line-height:1;color:#000;white-space:nowrap;box-sizing:border-box}
+  @media print{
+    body{background:#fff!important}
+    .bar{display:none!important}
+    .stage{padding:0!important;display:block!important;min-height:0!important}
+    .sheet{box-shadow:none!important;border:none!important;margin:0!important}
+    .chk-print-leaf,.chk-bg-leaf{-webkit-print-color-adjust:exact!important;print-color-adjust:exact!important}
+  }
+</style>
+</head>
+<body>
+  <div class="bar">
+    <strong style="font-size:14px">${safeTitle}</strong>
+    <div class="grp">
+      <label>${isBn ? 'পেপার:' : 'Page:'}</label>
+      <select id="szSel">
+        <option value="leaf">${isBn ? `চেক পাতা (${w}×${h} mm)` : `Cheque Leaf (${w}×${h} mm)`}</option>
+        <option value="a4">${isBn ? 'A4 (উপরে-বামে ১:১)' : 'A4 (Top-Left 1:1)'}</option>
+      </select>
+    </div>
+    <div class="grp"><label>X (mm):</label><input type="number" step="0.5" id="oxIn" value="0"></div>
+    <div class="grp"><label>Y (mm):</label><input type="number" step="0.5" id="oyIn" value="0"></div>
+    <button type="button" class="btn cancel" id="doClose" style="margin-left:auto">${isBn ? '✕ বাতিল' : '✕ Cancel'}</button>
+    <button type="button" class="btn pri" id="doPr">${isBn ? '🖨 প্রিন্ট' : '🖨 Print'}</button>
+  </div>
+  <div class="stage"><div class="sheet leaf" id="sheet"><div id="leafWrap">${String(html)}</div></div></div>
+  <script>
+    const szSel = document.getElementById('szSel'), sheet = document.getElementById('sheet');
+    const oxIn = document.getElementById('oxIn'), oyIn = document.getElementById('oyIn');
+    const leafWrap = document.getElementById('leafWrap'), pgSt = document.getElementById('chkPageStyle');
+    szSel.onchange = () => {
+      if (szSel.value === 'a4') {
+        sheet.className = 'sheet a4';
+        pgSt.textContent = '@page{size:A4 portrait;margin:0mm!important}';
+      } else {
+        sheet.className = 'sheet leaf';
+        pgSt.textContent = '@page{size:${w}mm ${h}mm;margin:0mm!important}';
+      }
+    };
+    const applyOff = () => {
+      const x = Number(oxIn.value) || 0, y = Number(oyIn.value) || 0;
+      leafWrap.style.transform = 'translate(' + x + 'mm,' + y + 'mm)';
+    };
+    oxIn.oninput = applyOff; oyIn.oninput = applyOff;
+    document.getElementById('doPr').onclick = () => window.print();
+    document.getElementById('doClose').onclick = () => { window.close(); setTimeout(() => { if (!window.closed && history.length > 1) history.back(); }, 150); };
+    const doAutoPrint = () => {
+      const imgs = Array.from(document.images || []);
+      const waitImgs = Promise.all(imgs.map(i => i.complete ? 1 : new Promise(r => { i.onload = i.onerror = r; })));
+      const waitFonts = document.fonts && document.fonts.ready ? document.fonts.ready : Promise.resolve();
+      Promise.all([waitImgs, waitFonts]).then(() => setTimeout(() => window.print(), 120));
+    };
+    if (document.readyState === 'complete') doAutoPrint();
+    else window.addEventListener('load', doAutoPrint);
+  </script>
+</body>
+</html>`;
+};
 app.post('/api/print-view-form', express.urlencoded({ extended: true, limit: '5mb' }), (req, res) => {
   try {
-    const { token, html, orient, size, margin, title, lang } = req.body || {};
+    const { token, html, orient, size, margin, title, lang, mode, wMm, hMm } = req.body || {};
     const { id } = jwt.verify(String(token || ''), SECRET);
     const u = db.users.find(x => x.id === id);
     if (!u || !u.approved) return res.status(401).send('Unauthorized');
     if (!html) return res.status(400).send('Missing html');
-    const o = orient === 'portrait' ? 'portrait' : 'landscape', s = ['A4', 'Letter', 'Legal'].includes(size) ? size : 'A4', m = ['5mm', '8mm', '10mm', '15mm'].includes(margin) ? margin : '5mm';
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    if (mode === 'cheque') {
+      return res.send(renderChequePrintPage({ html: String(html), wMm, hMm, title, lang: lang || db.settings.lang || 'en' }));
+    }
+    const o = orient === 'portrait' ? 'portrait' : 'landscape', s = ['A4', 'Letter', 'Legal'].includes(size) ? size : 'A4', m = ['5mm', '8mm', '10mm', '15mm'].includes(margin) ? margin : '5mm';
     res.send(renderPrintPreviewPage({ html: String(html), orient: o, size: s, margin: m, title, token: String(token), lang: lang || db.settings.lang || 'en' }));
+  } catch { res.status(401).send('Unauthorized'); }
+});
+app.post('/api/cheque-print-form', express.urlencoded({ extended: true, limit: '2mb' }), (req, res) => {
+  try {
+    const { token, html, wMm, hMm, title, lang } = req.body || {};
+    const { id } = jwt.verify(String(token || ''), SECRET);
+    const u = db.users.find(x => x.id === id);
+    if (!u || !u.approved) return res.status(401).send('Unauthorized');
+    if (!html) return res.status(400).send('Missing html');
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.send(renderChequePrintPage({ html: String(html), wMm, hMm, title, lang: lang || db.settings.lang || 'en' }));
   } catch { res.status(401).send('Unauthorized'); }
 });
 app.get('/api/search', auth, (req, res) => {

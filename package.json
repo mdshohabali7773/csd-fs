@@ -4,7 +4,10 @@
   "description": "CSD Filling Station - Management & Services",
   "main": "server.js",
   "scripts": {
-    "start": "node server.js"
+    "start": "node server.js",
+    "dev": "node server.js",
+    "build": "echo 'No build step required'",
+    "lint": "node -c server.js && node -c xlsx.js && node -c public/calc.js && node -c public/features.js && node -c public/app.js && node -c public/modules.js && node -c public/reports.js && node -c public/i18n.js && node -c public/print-preview.js && node -c public/cheque.js"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.45.0",
