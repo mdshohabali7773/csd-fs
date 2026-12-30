@@ -124,6 +124,7 @@ const ICON_PATHS = {
   cash: '<path d="M21 12V7H5a2 2 0 0 1 0-4h14v4"/><path d="M3 5v14a2 2 0 0 0 2 2h16v-5"/><path d="M18 12a2 2 0 0 0 0 4h4v-4Z"/>',
   camera: '<path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/>',
   key: '<circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6"/><path d="m15.5 7.5 3 3L22 7l-3-3"/>',
+  cheque: '<rect x="2" y="5" width="20" height="14" rx="2"/><path d="M6 10h8M6 14h5"/><path d="M16 14h2M16 10h2"/>',
   motorparts: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.93 4.93l2.12 2.12M16.95 16.95l2.12 2.12M2 12h3M19 12h3M4.93 19.07l2.12-2.12M16.95 7.05l2.12-2.12"/><circle cx="12" cy="12" r="7"/>'
 };
 const svgIcon = k => `<svg class="ico" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON_PATHS[k] || ''}</svg>`;
@@ -726,7 +727,7 @@ function bindUserMenu() {
   const lo = $('#lo'); if (lo) lo.onclick = logout;
 }
 
-const MENUS = [['dashboard', '▦', 'm_dash'], ['staff', '☺', 'm_staff'], ['motorparts', '⚙', 'm_motorparts'], ['purchase', '⛽', 'm_purchase'], ['audit', '✎', 'm_audit'], ['salary', '💰', 'm_salary'], ['letter', '✉', 'm_letter'], ['settings', '⚙', 'm_settings']];
+const MENUS = [['dashboard', '▦', 'm_dash'], ['staff', '☺', 'm_staff'], ['motorparts', '⚙', 'm_motorparts'], ['purchase', '⛽', 'm_purchase'], ['audit', '✎', 'm_audit'], ['cheque', '▤', 'm_cheque'], ['salary', '💰', 'm_salary'], ['letter', '✉', 'm_letter'], ['settings', '⚙', 'm_settings']];
 const menuList = () => {
   const role = currentRole();
   const hid = S.menuHidden || [];
@@ -912,7 +913,7 @@ function render() {
     pgSalary(targetElem, salSec || 'fs').catch(e => { targetElem.innerHTML = `<div class="card bad">${esc(e.message)}</div>`; });
     return;
   }
-  const pg = { dashboard: pgDash, motorparts: pgMotorParts, purchase: pgPurchase, audit: pgAudit, salary: pgSalary, reports: pgReports, staff: pgStaff, letter: pgLetter, settings: pgSettings }[p];
+  const pg = { dashboard: pgDash, motorparts: pgMotorParts, purchase: pgPurchase, audit: pgAudit, cheque: pgCheque, salary: pgSalary, reports: pgReports, staff: pgStaff, letter: pgLetter, settings: pgSettings }[p];
   pg(targetElem).catch(e => { targetElem.innerHTML = `<div class="card bad">${esc(e.message)}</div>`; });
 }
 window.addEventListener('hashchange', async () => { await flushSave(); closeModal(); render(); });
@@ -3321,7 +3322,7 @@ function settingsMaster(sb, saveBtn) {
     ...MENUS.map(m => {
       const k = m[0];
       const isVisible = !hid.has(k);
-      const reqRole = rm[k] || (k === 'settings' ? 'admin' : (['purchase', 'audit', 'motorparts', 'salary', 'staff', 'letter'].includes(k) ? 'moderator' : 'view'));
+      const reqRole = rm[k] || (k === 'settings' ? 'admin' : (['purchase', 'audit', 'motorparts', 'cheque', 'salary', 'staff', 'letter'].includes(k) ? 'moderator' : 'view'));
       return `<tr>
         <td><b>${t(m[2])}</b></td>
         <td><label class="chk"><input type="checkbox" data-hm="${k}" ${isVisible ? 'checked' : ''}><span>${isVisible ? 'Visible' : 'Hidden'}</span></label></td>
