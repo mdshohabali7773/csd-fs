@@ -536,7 +536,7 @@ img.staff-pub-av{display:block;object-fit:cover}
 .chk-sz-x{color:#64748b;font-weight:700;font-size:11px}
 .chk-canvas-wrap{display:flex;justify-content:center;width:100%;user-select:none}
 .chk-canvas{position:relative;width:100%;max-width:852px;overflow:hidden;border-radius:4px;box-shadow:0 12px 30px rgba(0,0,0,.45);box-sizing:border-box;touch-action:none}
-.chk-canvas.guilloche{background-color:#faf8ee;border:1px solid rgba(120,53,15,.35)}
+.chk-canvas.guilloche{background-color:#faf8ee;background-image:radial-gradient(#c2c89b .75px,transparent .75px),radial-gradient(#d4dba7 .75px,#faf8ee .75px);background-size:16px 16px;background-position:0 0,8px 8px;border:1px solid #d1d5db}
 .chk-canvas.plain{background:#fff;border:1px dashed #94a3b8}
 .chk-leaf-box{position:absolute;top:0;left:0;transform-origin:top left;box-sizing:border-box;overflow:hidden}
 .chk-leaf-box.guilloche{background-color:#faf8ee;background-image:radial-gradient(#c2c89b .75px,transparent .75px),radial-gradient(#d4dba7 .75px,#faf8ee .75px);background-size:4.2mm 4.2mm;background-position:0 0,2.1mm 2.1mm}

@@ -1,38 +1,43 @@
 /* ===== CSD CHECK PRINTER MODULE (Vanilla JS, 1:1 mm Precision) ===== */
 (function () {
   const TBL_LOGO = '/assets/aistudio/download_a0dd9f98_a0dd9f98.png';
-  const CAL_KEY = 'csd_tbl_cheque_calibration_v2';
+  const CAL_KEY = 'csd_tbl_cheque_calibration_v5';
   const REC_KEY = 'csd_tbl_cheque_records_v1';
   const DRAFT_KEY = 'csd_tbl_cheque_draft_v1';
   const PT_TO_MM = 25.4 / 72; // 1pt = 0.3527778mm exact
 
+  // Exact measurements from the real Trust Bank PLC (CSD FILLING STATION) leaf (7.5" × 3.5" = 190.5 × 88.9 mm):
+  // DATE: 8 uniform boxes 5.6 × 7.6 mm, pitch 6.3 mm (x = 134.3 .. 184.0 mm, y = 15.2 .. 22.8 mm)
+  // Pay to line: 37.2 mm | Sum of Taka line 1: 46.2 mm (+9.0 mm) | Line 2: 55.2 mm (+9.0 mm)
+  // Tk box: 57.0 × 13.0 mm at x = 127.0 mm, y = 39.5 mm (2.3 mm clear gap BELOW Pay to line!)
   const DEFAULT_CALIBRATION = {
+    calVersion: 5,
     chequeWidthMm: 190.5,
     chequeHeightMm: 88.9,
     globalOffsetX: 0,
     globalOffsetY: 0,
-    globalTextSize: 13,
-    globalDateSize: 13,
+    globalTextSize: 12.5,
+    globalDateSize: 12.5,
     globalFontFamily: 'serif',
     globalBold: true,
     wrapPayeeWithStars: true,
     wrapWordsWithStars: true,
     activePrintType: 'physical-leaf',
     bankDetails: {
-      bankName: 'Trust Bank Limited',
-      bankNameBn: 'ট্রাস্ট ব্যাংক লিমিটেড',
-      branchName: 'TBL Principal Branch, Dhaka',
-      accountName: 'CSD Arunima',
-      accountNumber: '0012-0210087412',
-      signatoryTitle: 'For CSD Arunima',
+      bankName: 'Trust Bank PLC',
+      bankNameBn: 'ট্রাস্ট ব্যাংক পিএলসি',
+      branchName: 'PAYABLE AT ANY BRANCH IN BANGLADESH',
+      accountName: 'CSD FILLING STATION',
+      accountNumber: '0002-0210039973',
+      signatoryTitle: 'PLEASE SIGN ABOVE THIS LINE',
       chequePrefix: 'TBL'
     },
-    date: { enabled: true, x: 137.0, y: 6.3, fontSize: 13, digitSpacingMm: 5.7, fontFamily: 'mono' },
-    acPayee: { enabled: true, x: 5.5, y: 18.0, fontSize: 9.5, orientation: 'straight', rotation: 0, fontFamily: 'mono' },
-    payee: { enabled: true, x: 20.5, y: 27.2, fontSize: 13, fontFamily: 'serif' },
-    amountWordsLine1: { enabled: true, x: 33.5, y: 39.2, fontSize: 13, fontFamily: 'serif' },
-    amountWordsLine2: { enabled: true, x: 6.5, y: 49.2, fontSize: 13, fontFamily: 'serif' },
-    amountFigure: { enabled: true, x: 138.0, y: 39.2, fontSize: 13, fontFamily: 'mono', letterSpacingEm: -0.05 }
+    date: { enabled: true, x: 133.95, y: 16.8, fontSize: 12.5, digitSpacingMm: 6.3, uniformGap: true, fontFamily: 'mono' },
+    acPayee: { enabled: true, x: 6.0, y: 27.2, fontSize: 8.5, orientation: 'straight', rotation: 0, fontFamily: 'mono' },
+    payee: { enabled: true, x: 17.5, y: 31.6, fontSize: 12.5, fontFamily: 'serif' },
+    amountWordsLine1: { enabled: true, x: 33.5, y: 40.7, fontSize: 12.5, fontFamily: 'serif' },
+    amountWordsLine2: { enabled: true, x: 7.5, y: 49.7, fontSize: 12.5, fontFamily: 'serif' },
+    amountFigure: { enabled: true, x: 134.5, y: 43.9, fontSize: 12.5, fontFamily: 'mono', letterSpacingEm: -0.05 }
   };
 
   const FONT_CSS = {
@@ -232,8 +237,8 @@
   /* ===== Deep Merge Calibration Helper ===== */
   function mergeCal(raw) {
     const c = JSON.parse(JSON.stringify(DEFAULT_CALIBRATION));
-    if (!raw || typeof raw !== 'object') return c;
-    ['chequeWidthMm', 'chequeHeightMm', 'globalOffsetX', 'globalOffsetY', 'globalTextSize', 'globalDateSize', 'globalFontFamily', 'globalBold', 'wrapPayeeWithStars', 'wrapWordsWithStars', 'activePrintType'].forEach(k => {
+    if (!raw || typeof raw !== 'object' || Number(raw.calVersion) !== 5) return c;
+    ['calVersion', 'chequeWidthMm', 'chequeHeightMm', 'globalOffsetX', 'globalOffsetY', 'globalTextSize', 'globalDateSize', 'globalFontFamily', 'globalBold', 'wrapPayeeWithStars', 'wrapWordsWithStars', 'activePrintType'].forEach(k => {
       if (raw[k] !== undefined) c[k] = raw[k];
     });
     if (raw.bankDetails && typeof raw.bankDetails === 'object') {
@@ -256,48 +261,137 @@
     return 'Custom Size';
   };
   const getTkBox = wMm => {
-    const tkW = Math.min(58, Math.round(wMm * 0.29 * 10) / 10);
-    const tkLeftMm = wMm - 5.5 - tkW;
-    return { tkW, tkLeftMm, lineRightMm: tkLeftMm - 2.5 };
+    const tkW = Math.round(57.0 * (wMm / 190.5) * 100) / 100; // Matches real ~57.0 mm (2.25") Tk box
+    const tkLeftMm = Math.round(127.0 * (wMm / 190.5) * 100) / 100; // Exact 5.0" (127.0 mm) from left
+    const rightMargin = Math.max(2, Number((wMm - tkLeftMm - tkW).toFixed(2))); // 6.5 mm right margin
+    return { tkW, rightMargin, tkLeftMm, lineRightMm: tkLeftMm - 2.5 };
   };
+  const QR_MOCK_SVG = (() => {
+    const s = 11, cells = [];
+    const finder = (ox, oy) => {
+      cells.push(`<rect x="${ox}" y="${oy}" width="3" height="3" fill="#1e293b"/>`);
+      cells.push(`<rect x="${ox + 0.5}" y="${oy + 0.5}" width="2" height="2" fill="none" stroke="#faf8ee" stroke-width="0.45"/>`);
+    };
+    finder(0, 0); finder(8, 0); finder(0, 8);
+    const seed = [
+      [4,0],[6,0],[5,1],[6,2],[4,3],[5,3],[7,3],
+      [0,4],[2,4],[4,4],[6,4],[8,4],[10,4],[1,5],[3,5],[5,5],[7,5],[9,5],
+      [0,6],[2,6],[4,6],[6,6],[7,6],[9,6],[10,6],[5,7],[8,7],[10,7],
+      [4,8],[6,8],[8,8],[9,8],[5,9],[7,9],[10,9],[4,10],[6,10],[8,10],[10,10]
+    ];
+    seed.forEach(([x, y]) => cells.push(`<rect x="${x}" y="${y}" width="0.92" height="0.92" fill="#1e293b"/>`));
+    return `<svg viewBox="0 0 ${s} ${s}" style="width:14.2mm;height:14.2mm;display:block" xmlns="http://www.w3.org/2000/svg">${cells.join('')}</svg>`;
+  })();
+
+  /* ===== Authentic Inline SVG MICR E-13B Font Renderer (Exact Real Cheque Glyph Shapes) ===== */
+  const MICR_E13B = {
+    '0': '<rect x="1.6" y="1" width="10.8" height="16" rx="1.6" fill="none" stroke="#0f172a" stroke-width="2.1"/>',
+    '1': '<rect x="2.6" y="2" width="4.2" height="2.2" fill="#0f172a"/><rect x="5.4" y="2" width="2.6" height="12.5" fill="#0f172a"/><rect x="3.2" y="11" width="8.2" height="6" rx="0.6" fill="#0f172a"/>',
+    '2': '<path d="M1.2 1.2h10.8v7.6H2.8v6.2h9.6" fill="none" stroke="#0f172a" stroke-width="2.2" stroke-linejoin="miter"/><rect x="0.8" y="13.8" width="11.6" height="3.2" rx="0.5" fill="#0f172a"/><rect x="10.0" y="1.0" width="2.8" height="3.2" rx="0.5" fill="#0f172a"/>',
+    '3': '<rect x="1.0" y="1.0" width="11.2" height="2.2" fill="#0f172a"/><rect x="3.6" y="7.8" width="8.6" height="2.2" fill="#0f172a"/><rect x="1.0" y="14.8" width="11.2" height="2.2" fill="#0f172a"/><rect x="8.8" y="1.0" width="3.8" height="8.6" rx="0.5" fill="#0f172a"/><rect x="8.8" y="8.6" width="3.8" height="8.4" rx="0.5" fill="#0f172a"/>',
+    '4': '<rect x="1.0" y="1.0" width="2.2" height="9.2" fill="#0f172a"/><rect x="1.0" y="8.6" width="12.0" height="2.2" fill="#0f172a"/><rect x="8.8" y="5.6" width="4.0" height="11.4" rx="0.5" fill="#0f172a"/>',
+    '5': '<rect x="1.0" y="1.0" width="11.6" height="2.2" fill="#0f172a"/><rect x="1.0" y="1.0" width="2.2" height="8.4" fill="#0f172a"/><rect x="1.0" y="7.6" width="11.4" height="2.2" fill="#0f172a"/><rect x="10.2" y="7.6" width="2.2" height="9.4" fill="#0f172a"/><rect x="1.0" y="14.8" width="11.4" height="2.2" fill="#0f172a"/>',
+    '6': '<rect x="1.2" y="1.0" width="2.2" height="16" fill="#0f172a"/><rect x="1.2" y="1.0" width="9.2" height="2.2" fill="#0f172a"/><rect x="1.2" y="9.2" width="11.6" height="2.1" fill="#0f172a"/><rect x="10.4" y="9.2" width="2.4" height="7.8" fill="#0f172a"/><rect x="1.2" y="14.8" width="11.6" height="2.2" fill="#0f172a"/>',
+    '7': '<rect x="0.8" y="1.0" width="12.4" height="2.4" fill="#0f172a"/><rect x="0.8" y="1.0" width="2.2" height="4.0" fill="#0f172a"/><rect x="9.6" y="1.0" width="3.0" height="8.2" rx="0.4" fill="#0f172a"/><rect x="5.4" y="7.6" width="4.6" height="2.1" fill="#0f172a"/><rect x="5.2" y="7.6" width="2.5" height="9.4" fill="#0f172a"/>',
+    '8': '<rect x="1.5" y="1.0" width="11.0" height="8.0" rx="1.2" fill="none" stroke="#0f172a" stroke-width="2.1"/><rect x="0.9" y="8.6" width="12.2" height="8.4" rx="1.2" fill="none" stroke="#0f172a" stroke-width="2.4"/>',
+    '9': '<rect x="1.0" y="1.0" width="11.8" height="2.2" fill="#0f172a"/><rect x="1.0" y="1.0" width="2.3" height="8.2" fill="#0f172a"/><rect x="1.0" y="7.6" width="11.8" height="2.2" fill="#0f172a"/><rect x="8.8" y="1.0" width="4.0" height="16.0" rx="0.5" fill="#0f172a"/>',
+    'C': '<rect x="1.0" y="2.8" width="2.0" height="13.2" fill="#0f172a"/><rect x="5.0" y="2.8" width="2.0" height="13.2" fill="#0f172a"/><rect x="9.0" y="1.8" width="4.8" height="6.2" rx="0.6" fill="#0f172a"/>',
+    'A': '<rect x="1.6" y="2.0" width="2.3" height="14.8" fill="#0f172a"/><rect x="7.4" y="1.8" width="5.2" height="5.8" rx="0.6" fill="#0f172a"/><rect x="7.4" y="11.0" width="5.2" height="5.8" rx="0.6" fill="#0f172a"/>',
+    ' ': ''
+  };
+  function micrSvgHtml(chqDigits, routing, acDigits, tc) {
+    const seq = `C${chqDigits}C  ${routing}A  ${acDigits}C  ${tc}`;
+    const cellW = 19.2;
+    const totalW = Math.max(100, seq.length * cellW);
+    const body = Array.from(seq).map((ch, idx) => {
+      const g = MICR_E13B[ch] || '';
+      return g ? `<g transform="translate(${(idx * cellW).toFixed(1)},0)">${g}</g>` : '';
+    }).join('');
+    // Real E-13B band sits ~3.0 mm tall across bottom of cheque leaf
+    return `<svg viewBox="0 0 ${totalW.toFixed(1)} 18" style="height:3.0mm;width:auto;display:block" xmlns="http://www.w3.org/2000/svg">${body}</svg>`;
+  }
+
   function leafBgHtml(cal, wMm, hMm, chequeNo) {
     const bank = cal.bankDetails || {};
-    const { tkW, lineRightMm } = getTkBox(wMm);
-    const lineRightGap = (wMm - lineRightMm).toFixed(1);
-    const acDigits = String(bank.accountNumber || '').replace(/[^0-9]/g, '');
-    return `<div class="chk-bg-leaf" style="position:absolute;inset:0;width:${wMm}mm;height:${hMm}mm;pointer-events:none;box-sizing:border-box">
-      <div style="position:absolute;left:5.5mm;top:4.5mm;display:flex;align-items:center;gap:2.5mm">
-        <div style="width:8.5mm;height:8.5mm;background:#fff;border:0.3mm solid #cbd5e1;border-radius:1mm;display:flex;align-items:center;justify-content:center;padding:0.5mm;box-sizing:border-box">
-          <img src="${TBL_LOGO}" alt="Logo" style="width:100%;height:100%;object-fit:contain">
+    const { tkW, tkLeftMm, rightMargin, lineRightMm } = getTkBox(wMm);
+    const lineRightGap = (wMm - lineRightMm).toFixed(2);
+    const rawAcDigits = String(bank.accountNumber || '').replace(/[^0-9]/g, '');
+    const acDigits = rawAcDigits === '00020210039973' ? '0020210039973' : rawAcDigits;
+    const leafNo = chequeNo ? String(chequeNo) : 'D 1567386';
+    const micrChq = String(leafNo).replace(/\D/g, '') || '1567386';
+    // Warm cream guilloche background + full-color Trust Bank PLC logo + exact real leaf geometry:
+    // DATE boxes: 8 × (5.6 × 7.6 mm), uniform pitch 6.3 mm (x = 134.3 .. 184.0 mm, y = 15.2 .. 22.8 mm)
+    // 3 horizontal lines evenly spaced by 9.0 mm: Pay to 37.2 mm | Sum of Taka 46.2 mm | Line 2 55.2 mm
+    // Tk box: x = 127.0 mm, y = 39.5 mm, w = 57.0 mm, h = 13.0 mm (clear 2.3 mm gap BELOW Pay to line!)
+    return `<div class="chk-bg-leaf" style="position:absolute;inset:0;width:${wMm}mm;height:${hMm}mm;pointer-events:none;box-sizing:border-box;background-color:#faf8ee;background-image:radial-gradient(#c2c89b .75px,transparent .75px),radial-gradient(#d4dba7 .75px,#faf8ee .75px);background-size:4.2mm 4.2mm;background-position:0 0,2.1mm 2.1mm">
+      <div style="position:absolute;left:8.2mm;top:4.8mm;display:flex;flex-direction:column;align-items:flex-start;max-width:65mm">
+        <div style="display:flex;align-items:center;gap:2.6mm">
+          <div style="width:13.6mm;height:13.6mm;border-radius:1.4mm;overflow:hidden;display:flex;align-items:center;justify-content:center;flex:none">
+            <img src="${TBL_LOGO}" alt="Logo" style="width:100%;height:100%;object-fit:contain">
+          </div>
+          <div>
+            <div style="font-size:14.5pt;font-weight:800;font-style:italic;color:#022c22;font-family:Arial,sans-serif;line-height:1.02;letter-spacing:-0.15mm;white-space:nowrap">${esc(bank.bankName)}</div>
+            ${bank.bankNameBn ? `<div style="font-size:10.8pt;color:#064e3b;font-weight:700;font-style:italic;font-family:'Noto Sans Bengali',sans-serif;line-height:1.12;margin-top:0.35mm;white-space:nowrap">${esc(bank.bankNameBn)}</div>` : ''}
+          </div>
         </div>
-        <div>
-          <div style="font-size:10pt;font-weight:700;color:#022c22;font-family:Georgia,serif;line-height:1.15">${esc(bank.bankName)}</div>
-          ${bank.bankNameBn ? `<div style="font-size:7.2pt;color:#064e3b;font-weight:600;font-family:'Noto Sans Bengali',sans-serif;line-height:1.15">${esc(bank.bankNameBn)}</div>` : ''}
-          <div style="font-size:6.6pt;color:#475569;line-height:1.15">${esc(bank.branchName)}</div>
+        <div style="font-size:6.3pt;font-weight:600;color:#111827;text-transform:uppercase;letter-spacing:0.08mm;line-height:1.15;margin-top:0.9mm;margin-left:3.6mm;font-family:Arial,sans-serif;white-space:nowrap">${esc(bank.branchName)}</div>
+      </div>
+
+      <div style="position:absolute;left:81mm;top:4.2mm;display:flex;flex-direction:column;align-items:center">
+        ${QR_MOCK_SVG}
+        <div style="font-family:Arial,sans-serif;font-size:10.2pt;font-weight:700;color:#111827;letter-spacing:0.12mm;margin-top:0.6mm;line-height:1">240275358</div>
+      </div>
+
+      <div style="position:absolute;right:21mm;top:5.0mm;display:flex;align-items:center;gap:2.6mm;font-family:Arial,sans-serif;color:#111827">
+        <div style="font-size:5.4pt;line-height:1.1;font-weight:800;text-align:center">
+          <div>TBL</div>
+          <div style="border-top:0.3mm solid #111827;margin:0.35mm 0"></div>
+          <div>CAD</div>
+        </div>
+        <div style="font-size:6.4pt;font-weight:800">NO.</div>
+        <div style="font-size:14.8pt;font-weight:800;letter-spacing:0.25mm;line-height:1">${esc(leafNo)}</div>
+      </div>
+
+      <div style="position:absolute;right:${rightMargin}mm;top:15.2mm;display:flex;align-items:flex-start">
+        <span style="font-size:7.6pt;font-weight:700;color:#111827;font-family:Arial,sans-serif;margin-right:2.1mm;margin-top:2.1mm">DATE</span>
+        <div style="display:flex;flex-direction:column">
+          <div style="display:flex;align-items:center;width:49.7mm">
+            ${Array.from({ length: 8 }).map((_, i) => `<div style="width:5.6mm;height:7.6mm;border:0.25mm solid #334155;background:#fff;margin-right:${i === 7 ? '0' : '0.7mm'};box-sizing:border-box;flex:none"></div>`).join('')}
+          </div>
+          <div style="display:flex;align-items:center;width:49.7mm;margin-top:0.55mm">
+            ${['D','D','M','M','Y','Y','Y','Y'].map((ch, i) => `<div style="width:5.6mm;text-align:center;font-size:6.2pt;font-weight:700;color:#111827;font-family:Arial,sans-serif;line-height:1;margin-right:${i === 7 ? '0' : '0.7mm'};flex:none">${ch}</div>`).join('')}
+          </div>
         </div>
       </div>
-      <div style="position:absolute;right:5.5mm;top:5.5mm;display:flex;align-items:center;gap:1.5mm">
-        <span style="font-size:7pt;font-weight:700;color:#334155;font-family:Arial,sans-serif">DATE</span>
-        <div style="display:flex;align-items:center">
-          ${Array.from({ length: 8 }).map((_, i) => `<div style="width:5mm;height:6.2mm;border:0.3mm solid #64748b;background:rgba(255,255,255,.78);font-size:5.2pt;color:#94a3b8;display:flex;align-items:flex-end;justify-content:center;padding-bottom:0.4mm;margin-right:${i === 7 ? '0' : (i === 1 || i === 3 ? '2.1mm' : '0.7mm')};box-sizing:border-box;font-family:Arial,sans-serif">${i < 2 ? 'D' : i < 4 ? 'M' : 'Y'}</div>`).join('')}
-        </div>
+
+      <div style="position:absolute;left:1.5mm;top:51mm;transform:rotate(-90deg);transform-origin:left top;font-size:2.6pt;font-weight:600;color:#334155;font-family:Arial,sans-serif;letter-spacing:0.08mm;white-space:nowrap">TECHNOMEDIA_S/C0901_09-2024</div>
+
+      <div style="position:absolute;left:6.0mm;right:${rightMargin}mm;bottom:${(hMm - 37.2).toFixed(2)}mm;display:flex;align-items:flex-end">
+        <span style="font-size:9.8pt;font-weight:500;color:#111827;font-family:Arial,sans-serif;line-height:0.86;white-space:nowrap;padding-right:0.7mm">Pay to</span>
+        <div style="flex:1;border-bottom:0.26mm solid #334155"></div>
       </div>
-      <div style="position:absolute;left:5.5mm;top:27.8mm;font-size:8pt;font-weight:700;color:#1e293b;font-family:Georgia,serif;line-height:1;white-space:nowrap">Pay To</div>
-      <div style="position:absolute;left:19mm;right:5.5mm;top:32.5mm;border-bottom:0.3mm solid #64748b"></div>
-      <div style="position:absolute;right:5.5mm;top:28.4mm;font-size:6.3pt;color:#64748b;font-family:'Noto Sans Bengali',Georgia,serif;font-style:italic;line-height:1;white-space:nowrap">অথবা বাহককে / Or Bearer</div>
-      <div style="position:absolute;left:5.5mm;top:39.8mm;font-size:7.5pt;font-weight:700;color:#1e293b;font-family:Georgia,serif;line-height:1;white-space:nowrap">The Sum of Taka</div>
-      <div style="position:absolute;left:32mm;right:${lineRightGap}mm;top:44.5mm;border-bottom:0.3mm solid #64748b"></div>
-      <div style="position:absolute;left:5.5mm;right:${lineRightGap}mm;top:54.5mm;border-bottom:0.3mm solid #64748b"></div>
-      <div style="position:absolute;right:5.5mm;top:36.5mm;width:${tkW}mm;height:10mm;border:0.35mm solid #475569;background:rgba(255,255,255,.72);border-radius:1mm;display:flex;align-items:center;padding:0 2mm;box-sizing:border-box"><span style="font-size:9pt;font-weight:700;color:#334155;font-family:Georgia,serif;line-height:1">Tk</span></div>
-      <div style="position:absolute;left:5.5mm;bottom:9.5mm;color:#475569;font-size:6.6pt;line-height:1.25">
-        <div style="font-family:monospace;font-size:6.4pt">A/C No: ${esc(bank.accountNumber)}</div>
-        <div style="font-weight:700;color:#1e293b;text-transform:uppercase">A/C HOLDER: ${esc(bank.accountName)}</div>
+      <div style="position:absolute;right:${rightMargin}mm;bottom:${(hMm - 36.2).toFixed(2)}mm;font-size:8.4pt;font-weight:600;color:#111827;font-family:Arial,sans-serif;line-height:1;white-space:nowrap">or bearer</div>
+
+      <div style="position:absolute;left:6.0mm;right:${lineRightGap}mm;bottom:${(hMm - 46.2).toFixed(2)}mm;display:flex;align-items:flex-end">
+        <span style="font-size:10pt;font-weight:500;color:#111827;font-family:Arial,sans-serif;line-height:0.86;white-space:nowrap;padding-right:0.6mm">The Sum of Taka</span>
+        <div style="flex:1;border-bottom:0.26mm solid #334155"></div>
       </div>
-      <div style="position:absolute;right:5.5mm;bottom:9.5mm;text-align:right;font-size:6.6pt;line-height:1.2">
-        <div style="font-size:5.6pt;font-style:italic;color:#64748b;margin-bottom:4mm">Please Sign Above This Line</div>
-        <div style="width:36mm;border-top:0.3mm solid #334155;padding-top:0.6mm;font-weight:700;color:#1e293b">${esc(bank.signatoryTitle)}</div>
+      <div style="position:absolute;left:6.0mm;right:${lineRightGap}mm;top:55.2mm;border-bottom:0.26mm solid #334155"></div>
+
+      <div style="position:absolute;left:${tkLeftMm}mm;top:39.5mm;width:${tkW}mm;height:13.0mm;border:0.32mm solid #1e293b;background:#fff;box-sizing:border-box">
+        <span style="position:absolute;left:1.5mm;top:3.8mm;font-size:11.5pt;font-weight:700;color:#111827;font-family:Arial,sans-serif;line-height:1">Tk</span>
       </div>
-      <div style="position:absolute;left:5.5mm;right:5.5mm;bottom:2.8mm;border-top:0.25mm solid #cbd5e1;padding-top:0.8mm;text-align:center;font-family:monospace;font-size:6.3pt;letter-spacing:0.6mm;color:#475569;line-height:1">⑈${esc(chequeNo || '784019')}⑈ ${esc(acDigits)}⑈ 0021 ⑈10</div>
+
+      <div style="position:absolute;left:8.2mm;top:59.2mm;color:#111827;line-height:1.38">
+        <div style="font-family:Arial,sans-serif;font-size:10.2pt;font-weight:700;letter-spacing:0.15mm">${esc(bank.accountNumber)}</div>
+        <div style="font-family:Arial,sans-serif;font-size:10.4pt;font-weight:800;text-transform:uppercase;letter-spacing:0.08mm;margin-top:0.4mm">${esc(bank.accountName)}</div>
+      </div>
+
+      <div style="position:absolute;left:${tkLeftMm}mm;right:${rightMargin}mm;top:71.2mm;border-top:0.24mm solid #334155"></div>
+      <div style="position:absolute;left:2.5mm;right:2.5mm;top:72.0mm;height:1.45mm;background:#9ca3af"></div>
+      <div style="position:absolute;right:20mm;top:72.05mm;font-size:4.7pt;font-family:Arial,sans-serif;color:#0f172a;font-weight:800;letter-spacing:0.1mm;line-height:1">PLEASE SIGN ABOVE THIS LINE</div>
+
+      <div style="position:absolute;left:14mm;right:${rightMargin}mm;top:79.4mm;display:flex;align-items:center">${micrSvgHtml(micrChq, '240275358', acDigits, '11')}</div>
     </div>`;
   }
 
@@ -438,7 +532,8 @@
         ${Array.from({ length: Math.floor(wMm / 10) }).map((_, i) => `<div style="position:absolute;left:${(i + 1) * 10}mm;top:0;bottom:0;border-right:0.25mm solid #94a3b8;font-size:5.5pt;color:#64748b;padding-top:1mm">${(i + 1) * 10}mm</div>`).join('')}
       </div>` : '';
 
-    const dHtml = cal.date.enabled ? `<div class="chk-pr-el" style="left:${cal.date.x + gx}mm;top:${cal.date.y + gy}mm;display:flex;align-items:center">${dBoxes.map((dg, i) => `<span style="display:inline-block;width:${cal.date.digitSpacingMm}mm;margin-right:${i === 1 || i === 3 ? '1.4mm' : '0'};text-align:center;font-size:${cal.date.fontSize}pt;font-family:${getFont(cal.date.fontFamily)};font-weight:${wt};line-height:1;color:#000">${esc(dg)}</span>`).join('')}</div>` : '';
+    const dateExtraGap = cal.date.uniformGap === false ? 1.4 : 0;
+    const dHtml = cal.date.enabled ? `<div class="chk-pr-el" style="left:${cal.date.x + gx}mm;top:${cal.date.y + gy}mm;display:flex;align-items:center">${dBoxes.map((dg, i) => `<span style="display:inline-block;width:${cal.date.digitSpacingMm}mm;margin-right:${(i === 1 || i === 3) && dateExtraGap ? dateExtraGap + 'mm' : '0'};text-align:center;font-size:${cal.date.fontSize}pt;font-family:${getFont(cal.date.fontFamily)};font-weight:${wt};line-height:1;color:#000">${esc(dg)}</span>`).join('')}</div>` : '';
 
     const acHtml = (CHK.isAcPayee && cal.acPayee.enabled) ? `<div class="chk-pr-el" style="left:${cal.acPayee.x + gx}mm;top:${cal.acPayee.y + gy}mm;transform-origin:top left;transform:rotate(${cal.acPayee.orientation === 'diagonal' ? -25 : 0}deg);font-size:${cal.acPayee.fontSize}pt;font-family:${getFont('mono')};font-weight:700;color:#000;border-top:0.5mm solid #000;border-bottom:0.5mm solid #000;padding:0.8mm 2mm;line-height:1;white-space:nowrap">// A/C PAYEE ONLY //</div>` : '';
 
@@ -505,9 +600,13 @@
     pa.classList.add('pp-active');
     const setPageRule = () => {
       const hideBar = '.no-pr,.chk-pp-bar{display:none!important}.chk-pp-shell{height:auto!important;display:block!important;background:#fff!important}.chk-pp-stage{padding:0!important;margin:0!important;display:block!important;overflow:visible!important}.chk-pp-sheet{box-shadow:none!important;border:0!important;margin:0!important}';
-      ps.textContent = curPaper === 'a4'
-        ? `@page{size:A4 portrait;margin:0mm!important}@media print{html,body{margin:0!important;padding:0!important;background:#fff!important}#printArea{margin:0!important;padding:0!important;position:static!important;overflow:visible!important;background:#fff!important}${hideBar}}`
-        : `@page{size:${wMm}mm ${hMm}mm;margin:0mm!important}@media print{html,body{margin:0!important;padding:0!important;width:${wMm}mm!important;height:${hMm}mm!important;overflow:hidden!important;background:#fff!important}#printArea{margin:0!important;padding:0!important;position:static!important;overflow:hidden!important;background:#fff!important}${hideBar}}`;
+      if (curPaper === 'a4-tl' || curPaper === 'a4-center') {
+        ps.textContent = `@page{size:A4 portrait;margin:0mm!important}@media print{html,body{margin:0!important;padding:0!important;background:#fff!important}#printArea{margin:0!important;padding:0!important;position:static!important;overflow:visible!important;background:#fff!important}${hideBar}}`;
+      } else if (curPaper === 'a4l-center') {
+        ps.textContent = `@page{size:A4 landscape;margin:0mm!important}@media print{html,body{margin:0!important;padding:0!important;background:#fff!important}#printArea{margin:0!important;padding:0!important;position:static!important;overflow:visible!important;background:#fff!important}${hideBar}}`;
+      } else {
+        ps.textContent = `@page{size:${wMm}mm ${hMm}mm;margin:0mm!important}@media print{html,body{margin:0!important;padding:0!important;width:${wMm}mm!important;height:${hMm}mm!important;overflow:hidden!important;background:#fff!important}#printArea{margin:0!important;padding:0!important;position:static!important;overflow:hidden!important;background:#fff!important}${hideBar}}`;
+      }
     };
     setPageRule();
     pa.innerHTML = `<div class="chk-pp-shell">
@@ -524,8 +623,10 @@
         <div class="chk-pp-grp">
           <label>${isBn ? 'পেপার:' : 'Paper:'}</label>
           <select id="cppSize">
-            <option value="leaf">${isBn ? `চেক (${wMm}×${hMm} mm)` : `Cheque (${wMm}×${hMm} mm)`}</option>
-            <option value="a4">${isBn ? 'A4 (উপরে-বামে ১:১)' : 'A4 (Top-Left 1:1)'}</option>
+            <option value="leaf">${isBn ? `চেক পাতা (${wMm}×${hMm} mm)` : `Cheque (${wMm}×${hMm} mm)`}</option>
+            <option value="a4-tl">${isBn ? 'A4 পোর্ট্রেট — বামে (1:1)' : 'A4 Portrait — Top-Left'}</option>
+            <option value="a4-center">${isBn ? 'A4 পোর্ট্রেট — মাঝখানে (Center)' : 'A4 Portrait — Top-Center'}</option>
+            <option value="a4l-center">${isBn ? 'A4 ল্যান্ডস্কেপ — মাঝখানে (Center)' : 'A4 Landscape — Top-Center'}</option>
           </select>
         </div>
         <div class="chk-pp-grp"><label>X (mm):</label><input type="number" step="0.5" id="cppOx" value="0"></div>
@@ -540,16 +641,20 @@
       </div>
     </div>`;
     const sheet = $('#cppSheet', pa), leafWrap = $('#cppLeaf', pa);
+    const applyOff = () => {
+      const x = Number($('#cppOx', pa).value) || 0, y = Number($('#cppOy', pa).value) || 0;
+      const baseX = curPaper === 'a4-center' ? Math.max(0, (210 - wMm) / 2)
+        : curPaper === 'a4l-center' ? Math.max(0, (297 - wMm) / 2) : 0;
+      leafWrap.style.transform = `translate(${baseX + x}mm,${y}mm)`;
+    };
     $('#cppMode', pa).onchange = e => { curMode = e.target.value; leafWrap.innerHTML = buildPrintHtml(curMode); };
     $('#cppSize', pa).onchange = e => {
       curPaper = e.target.value;
-      if (curPaper === 'a4') { sheet.style.width = '210mm'; sheet.style.height = '297mm'; }
+      if (curPaper === 'a4-tl' || curPaper === 'a4-center') { sheet.style.width = '210mm'; sheet.style.height = '297mm'; }
+      else if (curPaper === 'a4l-center') { sheet.style.width = '297mm'; sheet.style.height = '210mm'; }
       else { sheet.style.width = wMm + 'mm'; sheet.style.height = hMm + 'mm'; }
       setPageRule();
-    };
-    const applyOff = () => {
-      const x = Number($('#cppOx', pa).value) || 0, y = Number($('#cppOy', pa).value) || 0;
-      leafWrap.style.transform = `translate(${x}mm,${y}mm)`;
+      applyOff();
     };
     $('#cppOx', pa).oninput = applyOff;
     $('#cppOy', pa).oninput = applyOff;
@@ -602,12 +707,13 @@
       dEl.style.top = cal.date.y + 'mm';
       const spans = dEl.querySelectorAll('span');
       const dFont = getFont(cal.date.fontFamily);
+      const dateExtraGap = cal.date.uniformGap === false ? 1.4 : 0;
       spans.forEach((sp, i) => {
         sp.textContent = CHK.digits[i] || '·';
         sp.style.fontSize = cal.date.fontSize + 'pt';
         sp.style.fontWeight = wt;
         sp.style.width = cal.date.digitSpacingMm + 'mm';
-        sp.style.marginRight = (i === 1 || i === 3) ? '1.4mm' : '0';
+        sp.style.marginRight = ((i === 1 || i === 3) && dateExtraGap) ? dateExtraGap + 'mm' : '0';
         sp.style.fontFamily = dFont;
         sp.style.lineHeight = '1';
       });
