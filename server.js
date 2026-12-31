@@ -1605,6 +1605,7 @@ const renderChequePrintPage = ({ html, wMm, hMm, title, lang }) => {
   .stage{padding:26px 16px;display:flex;justify-content:center;align-items:flex-start;min-height:calc(100vh - 60px)}
   .sheet{background:#fff;box-shadow:0 8px 30px rgba(15,23,42,.18);position:relative;overflow:hidden;border:1px solid #cbd5e1}
   .sheet.a4{width:210mm;height:297mm}
+  .sheet.a4l{width:297mm;height:210mm}
   .sheet.leaf{width:${w}mm;height:${h}mm}
   .chk-print-leaf{position:relative;overflow:hidden;box-sizing:border-box;margin:0;padding:0;-webkit-print-color-adjust:exact;print-color-adjust:exact}
   .chk-pr-el{position:absolute;margin:0;padding:0;border:0;line-height:1;color:#000;white-space:nowrap;box-sizing:border-box}
@@ -1624,7 +1625,9 @@ const renderChequePrintPage = ({ html, wMm, hMm, title, lang }) => {
       <label>${isBn ? 'পেপার:' : 'Page:'}</label>
       <select id="szSel">
         <option value="leaf">${isBn ? `চেক পাতা (${w}×${h} mm)` : `Cheque Leaf (${w}×${h} mm)`}</option>
-        <option value="a4">${isBn ? 'A4 (উপরে-বামে ১:১)' : 'A4 (Top-Left 1:1)'}</option>
+        <option value="a4-tl">${isBn ? 'A4 পোর্ট্রেট — বামে (1:1)' : 'A4 Portrait — Top-Left'}</option>
+        <option value="a4-center">${isBn ? 'A4 পোর্ট্রেট — মাঝখানে (Center)' : 'A4 Portrait — Top-Center'}</option>
+        <option value="a4l-center">${isBn ? 'A4 ল্যান্ডস্কেপ — মাঝখানে (Center)' : 'A4 Landscape — Top-Center'}</option>
       </select>
     </div>
     <div class="grp"><label>X (mm):</label><input type="number" step="0.5" id="oxIn" value="0"></div>
@@ -1637,20 +1640,34 @@ const renderChequePrintPage = ({ html, wMm, hMm, title, lang }) => {
     const szSel = document.getElementById('szSel'), sheet = document.getElementById('sheet');
     const oxIn = document.getElementById('oxIn'), oyIn = document.getElementById('oyIn');
     const leafWrap = document.getElementById('leafWrap'), pgSt = document.getElementById('chkPageStyle');
-    szSel.onchange = () => {
-      if (szSel.value === 'a4') {
+    const FEED_KEY = 'csd_chk_pr_feed_v1';
+    const saveFeed = () => { try { localStorage.setItem(FEED_KEY, JSON.stringify({ sz: szSel.value, ox: oxIn.value, oy: oyIn.value })); } catch {} };
+    const applyLayout = () => {
+      const v = szSel.value;
+      const x = Number(oxIn.value) || 0, y = Number(oyIn.value) || 0;
+      let baseX = 0;
+      if (v === 'a4-tl' || v === 'a4-center') {
         sheet.className = 'sheet a4';
         pgSt.textContent = '@page{size:A4 portrait;margin:0mm!important}';
+        if (v === 'a4-center') baseX = Math.max(0, (210 - ${w}) / 2);
+      } else if (v === 'a4l-center') {
+        sheet.className = 'sheet a4l';
+        pgSt.textContent = '@page{size:A4 landscape;margin:0mm!important}';
+        baseX = Math.max(0, (297 - ${w}) / 2);
       } else {
         sheet.className = 'sheet leaf';
         pgSt.textContent = '@page{size:${w}mm ${h}mm;margin:0mm!important}';
       }
+      leafWrap.style.transform = 'translate(' + (baseX + x) + 'mm,' + y + 'mm)';
     };
-    const applyOff = () => {
-      const x = Number(oxIn.value) || 0, y = Number(oyIn.value) || 0;
-      leafWrap.style.transform = 'translate(' + x + 'mm,' + y + 'mm)';
-    };
-    oxIn.oninput = applyOff; oyIn.oninput = applyOff;
+    try {
+      const saved = JSON.parse(localStorage.getItem(FEED_KEY) || 'null');
+      if (saved && saved.sz) { szSel.value = saved.sz; oxIn.value = saved.ox || 0; oyIn.value = saved.oy || 0; }
+    } catch {}
+    applyLayout();
+    szSel.onchange = () => { applyLayout(); saveFeed(); };
+    oxIn.oninput = () => { applyLayout(); saveFeed(); };
+    oyIn.oninput = () => { applyLayout(); saveFeed(); };
     document.getElementById('doPr').onclick = () => window.print();
     document.getElementById('doClose').onclick = () => { window.close(); setTimeout(() => { if (!window.closed && history.length > 1) history.back(); }, 150); };
     const doAutoPrint = () => {
